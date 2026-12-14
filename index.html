@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16233a">
+<title>TNT Attendance</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --ink: #16233a; --muted: #667085; --line: #e3e6eb;
+    --brand: #16233a; --accent: #e8702a; --accent-ink: #ffffff;
+    --present: #1f8a4c; --sub: #2f6fd6; --excused: #8a6d1f; --absent: #c2362f;
+    --present-bg: #e6f4ec; --sub-bg: #e7effc; --excused-bg: #f6f0dc; --absent-bg: #fbe8e7;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1522; --card: #182133; --ink: #eef1f6; --muted: #9aa4b5; --line: #273248;
+      --brand: #0b1220; --present-bg: #163526; --sub-bg: #172a4a; --excused-bg: #3a3218; --absent-bg: #43201e;
+      --present: #4fc184; --sub: #79a6f2; --excused: #d8b85a; --absent: #f07a72;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 0 16px 120px; }
+  header.top { background: var(--brand); color: #fff; padding: 14px 16px 0; position: sticky; top: 0; z-index: 5; }
+  header.top .row1 { max-width: 640px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
+  header.top h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 650; }
+  header.top .out { background: transparent; border: 1px solid rgba(255,255,255,.35); color: #fff; border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+  nav.tabs { max-width: 640px; margin: 10px auto 0; display: flex; }
+  nav.tabs button { flex: 1; background: none; border: 0; color: rgba(255,255,255,.7); padding: 10px 0 12px; font-weight: 600; font-size: 15px; border-bottom: 3px solid transparent; }
+  nav.tabs button.on { color: #fff; border-bottom-color: var(--accent); }
+  .demo { background: #fff3cd; color: #5c4400; text-align: center; font-size: 13px; padding: 6px 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-top: 14px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  h2 { font-size: 19px; margin: 0 0 4px; }
+  label.f { display: block; font-size: 14px; font-weight: 600; margin: 14px 0 6px; }
+  input.t, select.t { width: 100%; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 12px; font-size: 16px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 12px; padding: 13px 18px; font-weight: 650; background: var(--accent); color: var(--accent-ink); }
+  .btn.full { width: 100%; }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .err { color: var(--absent); font-size: 14px; margin-top: 10px; min-height: 1em; }
+  .linkbtn { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 8px 0; }
+
+  .datebar { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+  .datebar .arrow { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); font-size: 20px; }
+  .datebar .mid { flex: 1; text-align: center; }
+  .datebar .mid b { display: block; font-size: 17px; }
+  .datebar input[type=date] { border: 0; background: none; color: var(--muted); font-size: 13px; text-align: center; }
+  .tally { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; align-items: center; }
+  .pill { font-size: 13px; padding: 4px 10px; border-radius: 999px; font-weight: 600; }
+  .pill.present { background: var(--present-bg); color: var(--present); }
+  .pill.sub { background: var(--sub-bg); color: var(--sub); }
+  .pill.excused { background: var(--excused-bg); color: var(--excused); }
+  .pill.absent { background: var(--absent-bg); color: var(--absent); }
+  .pill.none { background: var(--line); color: var(--muted); }
+  .tally .grow { flex: 1; }
+
+  .member { border-top: 1px solid var(--line); padding: 12px 0; }
+  .member:first-child { border-top: 0; }
+  .mhead { display: flex; align-items: center; gap: 10px; }
+  .mname { flex: 1; text-align: left; background: none; border: 0; padding: 0; min-width: 0; }
+  .mname b { display: block; font-size: 16px; font-weight: 620; }
+  .mname span { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mname .acts { color: var(--accent); font-weight: 600; }
+  .seg { display: flex; gap: 4px; flex-shrink: 0; }
+  .seg button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-weight: 700; font-size: 14px; color: var(--muted); }
+  .seg button.on.present { background: var(--present); border-color: var(--present); color: #fff; }
+  .seg button.on.sub { background: var(--sub); border-color: var(--sub); color: #fff; }
+  .seg button.on.excused { background: var(--excused); border-color: var(--excused); color: #fff; }
+  .seg button.on.absent { background: var(--absent); border-color: var(--absent); color: #fff; }
+  .detail { margin-top: 10px; padding: 12px; background: var(--bg); border-radius: 12px; }
+  .counters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ctr { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  .ctr .lbl { font-size: 12px; color: var(--muted); min-height: 2.4em; }
+  .ctr .ctl { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
+  .ctr .ctl button { width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); font-size: 18px; font-weight: 700; }
+  .ctr .ctl output { font-size: 18px; font-weight: 700; min-width: 2ch; text-align: center; }
+  .ctr.has { border-color: var(--accent); }
+
+  .savebar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); z-index: 6; }
+  .savebar .in { max-width: 640px; margin: 0 auto; display: flex; gap: 10px; align-items: center; }
+  .savebar .state { flex: 1; font-size: 13px; color: var(--muted); }
+
+  table.lb { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.lb th { text-align: right; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; padding: 6px 4px; }
+  table.lb th:first-child, table.lb td:first-child { text-align: left; }
+  table.lb td { text-align: right; padding: 9px 4px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  table.lb td.pts { font-weight: 750; }
+  table.lb tr.lead td { background: var(--present-bg); }
+  .flag { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .flag:first-of-type { border-top: 0; }
+  .flag .lv { font-weight: 700; }
+  .flag .lv.over { color: var(--absent); }
+  .flag .lv.near { color: var(--excused); }
+  .kv { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; color: var(--muted); }
+  .roster-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .roster-row:first-child { border-top: 0; }
+  .roster-row .nm { flex: 1; }
+  .roster-row.off .nm { opacity: .5; text-decoration: line-through; }
+  .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 14px; z-index: 9; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .loading { text-align: center; padding: 40px 0; color: var(--muted); }
+  .chapter-card h3 { margin: 0; font-size: 16px; }
+  .warn { color: var(--absent); font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" class="toast"></div>
+<script src="config.js"></script>
+<script>
+(() => {
+"use strict";
+
+/* ---------- Backend ---------- */
+const CFG = window.TNT_CONFIG || {};
+const DEMO = !(CFG.supabaseUrl && CFG.publishableKey);
+
+async function rpc(fn, args) {
+  if (DEMO) { const r = await Demo.call(fn, args); if (r && r.error) throw new Error(r.error); return r; }
+  const headers = { "Content-Type": "application/json", apikey: CFG.publishableKey };
+  if (!CFG.publishableKey.startsWith("sb_")) headers.Authorization = "Bearer " + CFG.publishableKey;
+  let res;
+  try {
+    res = await fetch(CFG.supabaseUrl.replace(/\/$/, "") + "/rest/v1/rpc/" + fn, {
+      method: "POST", headers, body: JSON.stringify(args)
+    });
+  } catch (e) { throw new Error("Can't reach the server. Check your connection and try again."); }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((body && (body.message || body.hint)) || "Server error (" + res.status + ")");
+  if (body && body.error) throw new Error(body.error);
+  return body;
+}
+
+/* Demo mode: same functions, kept in this browser only. */
+const Demo = (() => {
+  const KEY = "tnt_demo_v1";
+  const SETTINGS = {
+    pts_present: [1, "Points: attended in person"], pts_outside_meeting: [2, "Points: each outside meeting (1-to-1)"],
+    pts_cross_network: [1, "Points: visited / subbed at another chapter"], pts_training: [2, "Points: TNT training"],
+    pts_visitor: [5, "Points: each visitor brought"], pts_sponsored: [5, "Points: sponsored a new member"],
+    pts_sixty_sec: [1, "Points: 60-second winner"], pts_referral: [0, "Points: each referral given (tracked, not scored)"],
+    flag_unexcused: [2, "Flag at this many unexcused absences"], flag_subs: [5, "Flag at this many substitutes"],
+    flag_window_months: [6, "Months counted for absence/sub flags"]
+  };
+  const settingsJson = () => Object.fromEntries(Object.entries(SETTINGS).map(([k, [v, l]]) => [k, { value: v, label: l }]));
+  const S = k => SETTINGS[k][0];
+  const uid = () => Math.random().toString(36).slice(2, 10);
+  function seed() {
+    const names = [["Andrew Rodgers","Drying Tech Knoxville"],["Carli Whaley","Wallace Real Estate"],["Chris Taylor","Rescue Roofing"],
+      ["Davin Emerson","Personal Systems"],["Greg Morris","Selke Solutions"],["Heather Hebert","Maker Building Company"],
+      ["Jordan Washam","Mortgage Investors Group"],["Natalie Walz","Real Estate Solutions Commercial"],["Scott Marion","Capital Choice Financial"],
+      ["Stephen Lyle","Selke Solutions"],["Tyler Mascia","Shelter Insurance"],["Tyler Newman",null]];
+    return { chapters: [{ slug: "trailblazers", name: "TNT Trailblazers", meeting_weekday: 3, pin: "1234",
+      members: names.map(([n, c]) => ({ id: uid(), name: n, company: c, active: true })) }],
+      meetings: {}, owner: "0000" };
+  }
+  let db; try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  if (!db) db = seed();
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} };
+  const ch = (slug, pin) => db.chapters.find(c => c.slug === String(slug || "").trim().toLowerCase() && c.pin === pin);
+  const bad = { error: "Wrong chapter code or PIN. (Demo: trailblazers / 1234)" };
+  function flags(c) {
+    const since = new Date(); since.setMonth(since.getMonth() - S("flag_window_months"));
+    const sinceStr = iso(since); const out = [];
+    for (const m of c.members.filter(m => m.active)) {
+      let ab = 0, su = 0;
+      for (const [d, mt] of Object.entries(db.meetings[c.slug] || {})) {
+        if (d < sinceStr) continue; const e = mt.entries[m.id]; if (!e) continue;
+        if (e.status === "absent") ab++; if (e.status === "sub") su++;
+      }
+      if (ab >= S("flag_unexcused") - 1 || su >= S("flag_subs") - 1)
+        out.push({ member_id: m.id, name: m.name, unexcused: ab, subs: su,
+          level: (ab >= S("flag_unexcused") || su >= S("flag_subs")) ? "over" : "near" });
+    }
+    return out;
+  }
+  function month(c, monthDate) {
+    const pre = monthDate.slice(0, 7);
+    const mts = Object.entries(db.meetings[c.slug] || {}).filter(([d]) => d.startsWith(pre)).sort();
+    const members = c.members.filter(m => m.active).map(m => {
+      const r = { id: m.id, name: m.name, company: m.company, present: 0, subs: 0, excused: 0, absent: 0, outside_meetings: 0,
+        cross_networked: 0, visitors: 0, sponsored: 0, training: 0, referrals: 0, sixty_sec_wins: 0 };
+      for (const [, mt] of mts) {
+        if (mt.winner === m.id) r.sixty_sec_wins++;
+        const e = mt.entries[m.id]; if (!e) continue;
+        if (e.status === "present") r.present++; if (e.status === "sub") r.subs++;
+        if (e.status === "excused") r.excused++; if (e.status === "absent") r.absent++;
+        for (const k of ACTS.map(a => a.key)) r[k] += e[k] || 0;
+      }
+      r.points = r.present * S("pts_present") + r.outside_meetings * S("pts_outside_meeting") + r.cross_networked * S("pts_cross_network")
+        + r.training * S("pts_training") + r.visitors * S("pts_visitor") + r.sponsored * S("pts_sponsored")
+        + r.sixty_sec_wins * S("pts_sixty_sec") + r.referrals * S("pts_referral");
+      return r;
+    }).sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
+    return { month: pre + "-01", members, flags: flags(c), settings: settingsJson(),
+      meetings: mts.map(([d, mt]) => ({ date: d, winner: (c.members.find(m => m.id === mt.winner) || {}).name || null })) };
+  }
+  const fns = {
+    login({ p_slug, p_pin }) { const c = ch(p_slug, p_pin); if (!c) return bad;
+      return { chapter: { slug: c.slug, name: c.name, meeting_weekday: c.meeting_weekday },
+        members: [...c.members].sort((a, b) => a.name.localeCompare(b.name)), settings: settingsJson() }; },
+    get_meeting({ p_slug, p_pin, p_date }) { const c = ch(p_slug, p_pin); if (!c) return bad;
+      const mt = (db.meetings[c.slug] || {})[p_date];
+      if (!mt) return { exists: false, winner: null, entries: [] };
+      return { exists: true, winner: mt.winner, entries: Object.values(mt.entries) }; },
+    save_meeting({ p_slug, p_pin, p_date, p_winner, p_entries }) { const c = ch(p_slug, p_pin); if (!c) return bad;
+      db.meetings[c.slug] = db.meetings[c.slug] || {};
+      db.meetings[c.slug][p_date] = { winner: p_winner, entries: Object.fromEntries(p_entries.map(e => [e.member_id, e])) };
+      persist(); return { ok: true, saved: p_entries.length }; },
+    month_summary({ p_slug, p_pin, p_month }) { const c = ch(p_slug, p_pin); if (!c) return bad; return month(c, p_month); },
+    add_member({ p_slug, p_pin, p_name, p_company }) { const c = ch(p_slug, p_pin); if (!c) return bad;
+      if (!String(p_name || "").trim()) return { error: "Enter a name." };
+      const id = uid(); c.members.push({ id, name: p_name.trim(), company: (p_company || "").trim() || null, active: true });
+      persist(); return { ok: true, id }; },
+    update_member({ p_slug, p_pin, p_member, p_name, p_company, p_active }) { const c = ch(p_slug, p_pin); if (!c) return bad;
+      const m = c.members.find(x => x.id === p_member); if (!m) return { error: "Member not found in this chapter." };
+      if (p_name && p_name.trim()) m.name = p_name.trim(); if (p_company != null) m.company = p_company.trim() || null;
+      if (p_active != null) m.active = p_active; persist(); return { ok: true }; },
+    admin_overview({ p_admin_pin }) { if (p_admin_pin !== db.owner) return { error: "Wrong owner PIN. (Demo: 0000)" };
+      return { chapters: db.chapters.map(c => ({ slug: c.slug, name: c.name, meeting_weekday: c.meeting_weekday,
+        active_members: c.members.filter(m => m.active).length,
+        last_meeting: Object.keys(db.meetings[c.slug] || {}).sort().pop() || null, flags: flags(c) })), settings: settingsJson() }; },
+    admin_month_summary({ p_admin_pin, p_slug, p_month }) { if (p_admin_pin !== db.owner) return { error: "Wrong owner PIN." };
+      const c = db.chapters.find(x => x.slug === p_slug); if (!c) return { error: "No chapter with that code." }; return month(c, p_month); },
+    admin_save_chapter({ p_admin_pin, p_slug, p_name, p_weekday, p_new_pin }) { if (p_admin_pin !== db.owner) return { error: "Wrong owner PIN." };
+      const slug = String(p_slug || "").toLowerCase().replace(/[^a-z0-9-]/g, "");
+      if (!slug || !String(p_name || "").trim()) return { error: "Enter a chapter name and code." };
+      const ex = db.chapters.find(c => c.slug === slug);
+      if (ex) { ex.name = p_name.trim(); if (p_weekday != null) ex.meeting_weekday = p_weekday; if (p_new_pin) ex.pin = p_new_pin; }
+      else { if (!p_new_pin || p_weekday == null) return { error: "A new chapter needs a meeting day and a PIN." };
+        db.chapters.push({ slug, name: p_name.trim(), meeting_weekday: p_weekday, pin: p_new_pin, members: [] }); }
+      persist(); return { ok: true, created: !ex, slug }; }
+  };
+  return { call: async (fn, args) => { await new Promise(r => setTimeout(r, 120)); return JSON.parse(JSON.stringify(fns[fn](args))); } };
+})();
+
+/* ---------- Helpers ---------- */
+const ACTS = [
+  { key: "outside_meetings", label: "Outside meetings (1-to-1s)" },
+  { key: "referrals", label: "Referrals given" },
+  { key: "visitors", label: "Visitors brought" },
+  { key: "cross_networked", label: "Visited / subbed at another chapter" },
+  { key: "training", label: "TNT training attended" },
+  { key: "sponsored", label: "Sponsored a new member" }
+];
+const STATUSES = [
+  { key: "present", short: "P", label: "Present" },
+  { key: "sub", short: "S", label: "Sub" },
+  { key: "excused", short: "E", label: "Excused" },
+  { key: "absent", short: "A", label: "Absent" }
+];
+const DAYS = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+function iso(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function parseISO(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+function addDays(s, n) { const d = parseISO(s); d.setDate(d.getDate() + n); return iso(d); }
+function lastMeetingDay(weekday) { const d = new Date(); while (d.getDay() !== weekday) d.setDate(d.getDate() - 1); return iso(d); }
+function niceDate(s) { return parseISO(s).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" }); }
+function niceMonth(s) { return parseISO(s).toLocaleDateString(undefined, { month: "long", year: "numeric" }); }
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function store(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+let toastTimer;
+function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2200); }
+const blankEntry = id => ({ member_id: id, status: null, sub_name: "", outside_meetings: 0, cross_networked: 0, visitors: 0, sponsored: 0, training: 0, referrals: 0 });
+const actCount = e => ACTS.reduce((n, a) => n + (e[a.key] || 0), 0);
+
+/* ---------- State ---------- */
+const app = document.getElementById("app");
+let S = {
+  auth: load("tnt_auth"),          // {mode:'chapter', slug, pin} or {mode:'owner', pin}
+  view: "login",                    // login | owner-login | meeting | month | roster | owner
+  chapter: null, members: [], settings: {},
+  date: null, entries: {}, winner: null, dirty: false, open: new Set(), loading: false, saving: false,
+  month: null, summary: null, owner: null, ownerSummary: null
+};
+
+window.addEventListener("beforeunload", e => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+/* ---------- Rendering ---------- */
+function shell(title, inner, opts = {}) {
+  const tabs = opts.tabs ? `<nav class="tabs">${opts.tabs.map(([v, l]) =>
+    `<button data-go="${v}" class="${S.view === v ? "on" : ""}">${l}</button>`).join("")}</nav>` : "";
+  return `${DEMO ? `<div class="demo">Demo mode: data stays on this phone only</div>` : ""}
+    <header class="top"><div class="row1"><h1>${esc(title)}</h1>${opts.out ? `<button class="out" data-act="logout">Sign out</button>` : ""}</div>${tabs}</header>
+    <main class="wrap">${inner}</main>`;
+}
+const chapterTabs = [["meeting", "Meeting"], ["month", "Month"], ["roster", "Roster"]];
+
+function render() {
+  const v = S.view;
+  if (v === "login") app.innerHTML = shell("TNT Attendance", `
+    <div class="card">
+      <h2>Chapter sign-in</h2>
+      <p class="muted small">For the chapter VP. Your code and PIN come from TNT.</p>
+      <form data-form="login">
+        <label class="f" for="slug">Chapter code</label>
+        <input class="t" id="slug" name="slug" autocapitalize="none" autocomplete="username" placeholder="e.g. trailblazers" value="${esc((S.auth && S.auth.slug) || "")}">
+        <label class="f" for="pin">PIN</label>
+        <input class="t" id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password">
+        <div class="err" id="err"></div>
+        <button class="btn full" type="submit">Sign in</button>
+      </form>
+    </div>
+    <p style="text-align:center"><button class="linkbtn" data-go="owner-login">TNT owner sign-in</button></p>`);
+  else if (v === "owner-login") app.innerHTML = shell("TNT Owner", `
+    <div class="card">
+      <h2>Owner sign-in</h2>
+      <p class="muted small">All chapters, absence and sub flags.</p>
+      <form data-form="owner-login">
+        <label class="f" for="opin">Owner PIN</label>
+        <input class="t" id="opin" name="pin" type="password" inputmode="numeric" autocomplete="current-password">
+        <div class="err" id="err"></div>
+        <button class="btn full" type="submit">Sign in</button>
+      </form>
+    </div>
+    <p style="text-align:center"><button class="linkbtn" data-go="login">Chapter sign-in</button></p>`);
+  else if (v === "meeting") app.innerHTML = shell(S.chapter.name, meetingView(), { tabs: chapterTabs, out: true }) + saveBar();
+  else if (v === "month") app.innerHTML = shell(S.chapter.name, monthView(S.summary, true), { tabs: chapterTabs, out: true });
+  else if (v === "roster") app.innerHTML = shell(S.chapter.name, rosterView(), { tabs: chapterTabs, out: true });
+  else if (v === "owner") app.innerHTML = shell("TNT Owner", ownerView(), { out: true });
+}
+
+function meetingView() {
+  const active = S.members.filter(m => m.active || S.entries[m.id]?.status);
+  const counts = { present: 0, sub: 0, excused: 0, absent: 0, none: 0 };
+  active.forEach(m => counts[S.entries[m.id]?.status || "none"]++);
+  const dayName = DAYS[S.chapter.meeting_weekday];
+  const offDay = parseISO(S.date).getDay() !== S.chapter.meeting_weekday;
+  const winnerOpts = active.map(m => `<option value="${m.id}" ${S.winner === m.id ? "selected" : ""}>${esc(m.name)}</option>`).join("");
+  if (S.loading) return `<div class="loading">Loading meeting…</div>`;
+  return `
+    <div class="datebar">
+      <button class="arrow" data-act="week" data-n="-7" aria-label="Previous week">‹</button>
+      <div class="mid"><b>${esc(niceDate(S.date))}</b>
+        <input type="date" value="${S.date}" max="${iso(new Date())}" data-act="pickdate" aria-label="Pick a date"></div>
+      <button class="arrow" data-act="week" data-n="7" aria-label="Next week" ${addDays(S.date, 7) > iso(new Date()) ? "disabled" : ""}>›</button>
+    </div>
+    ${offDay ? `<p class="small warn" style="text-align:center">${esc(S.chapter.name)} usually meets on ${dayName}. Check the date.</p>` : ""}
+    <div class="tally">
+      <span class="pill present">${counts.present} present</span>
+      <span class="pill sub">${counts.sub} sub</span>
+      <span class="pill excused">${counts.excused} excused</span>
+      <span class="pill absent">${counts.absent} absent</span>
+      ${counts.none ? `<span class="pill none">${counts.none} not marked</span>` : ""}
+      <span class="grow"></span>
+      ${counts.none ? `<button class="linkbtn small" data-act="allpresent">Mark rest present</button>` : ""}
+    </div>
+    <div class="card">
+      ${active.map(memberRow).join("") || `<p class="muted">No members yet. Add them on the Roster tab.</p>`}
+    </div>
+    <div class="card">
+      <label class="f" for="winner" style="margin-top:0">🏆 60-second winner</label>
+      <select class="t" id="winner" data-act="winner"><option value="">Not announced</option>${winnerOpts}</select>
+    </div>
+    <p class="small muted" style="text-align:center">Tap a name to enter slip numbers. Report activity at the meeting where it's turned in.</p>`;
+}
+
+function memberRow(m) {
+  const e = S.entries[m.id] || blankEntry(m.id);
+  const open = S.open.has(m.id);
+  const n = actCount(e);
+  return `<div class="member">
+    <div class="mhead">
+      <button class="mname" data-act="toggle" data-id="${m.id}" aria-expanded="${open}">
+        <b>${esc(m.name)}${S.winner === m.id ? " 🏆" : ""}</b>
+        <span>${n ? `<span class="acts">${n} on slip</span> · ` : ""}${esc(m.company || "")}${e.status === "sub" && e.sub_name ? " · sub: " + esc(e.sub_name) : ""}</span>
+      </button>
+      <div class="seg" role="group" aria-label="Attendance for ${esc(m.name)}">
+        ${STATUSES.map(s => `<button class="${s.key} ${e.status === s.key ? "on" : ""}" data-act="status" data-id="${m.id}" data-s="${s.key}" title="${s.label}" aria-label="${s.label}" aria-pressed="${e.status === s.key}">${s.short}</button>`).join("")}
+      </div>
+    </div>
+    ${open ? `<div class="detail">
+      ${e.status === "sub" ? `<label class="f" style="margin-top:0">Who subbed?</label>
+        <input class="t" data-act="subname" data-id="${m.id}" value="${esc(e.sub_name || "")}" placeholder="Sub's name" style="margin-bottom:10px">` : ""}
+      <div class="counters">
+        ${ACTS.map(a => `<div class="ctr ${e[a.key] ? "has" : ""}"><div class="lbl">${a.label}</div>
+          <div class="ctl"><button data-act="dec" data-id="${m.id}" data-k="${a.key}" aria-label="Less">−</button>
+          <output>${e[a.key] || 0}</output>
+          <button data-act="inc" data-id="${m.id}" data-k="${a.key}" aria-label="More">+</button></div></div>`).join("")}
+      </div></div>` : ""}
+  </div>`;
+}
+
+function saveBar() {
+  if (S.loading) return "";
+  return `<div class="savebar"><div class="in">
+    <div class="state">${S.saving ? "Saving…" : S.dirty ? "Unsaved changes" : "All changes saved"}</div>
+    <button class="btn" data-act="save" ${!S.dirty || S.saving ? "disabled" : ""}>Save meeting</button>
+  </div></div>`;
+}
+
+function monthView(sum, isChapter, slugForOwner) {
+  const picker = `<div class="datebar">
+    <button class="arrow" data-act="mon" data-n="-1" ${slugForOwner ? `data-slug="${slugForOwner}"` : ""} aria-label="Previous month">‹</button>
+    <div class="mid"><b>${esc(niceMonth(S.month))}</b></div>
+    <button class="arrow" data-act="mon" data-n="1" ${slugForOwner ? `data-slug="${slugForOwner}"` : ""} aria-label="Next month" ${S.month >= iso(new Date()).slice(0, 7) + "-01" ? "disabled" : ""}>›</button>
+  </div>`;
+  if (!sum) return picker + `<div class="loading">Loading…</div>`;
+  const ms = sum.members;
+  const top = ms.length && ms[0].points > 0 ? ms[0] : null;
+  const refTop = [...ms].sort((a, b) => b.referrals - a.referrals)[0];
+  const st = sum.settings;
+  return picker + `
+    ${flagsCard(sum.flags, st)}
+    <div class="card">
+      <h2>Member of the month</h2>
+      <p class="small muted">${sum.meetings.length} meeting${sum.meetings.length === 1 ? "" : "s"} entered.
+        ${top ? `Leading: <b>${esc(top.name)}</b> (${top.points} pts).` : ""}
+        ${refTop && refTop.referrals ? `Referral leader: <b>${esc(refTop.name)}</b> (${refTop.referrals}).` : ""}</p>
+      <table class="lb">
+        <thead><tr><th>Member</th><th>Pts</th><th>Att</th><th>1-to-1</th><th>Ref</th><th>Vis</th></tr></thead>
+        <tbody>${ms.map((m, i) => `<tr class="${top && m.points === top.points ? "lead" : ""}">
+          <td>${esc(m.name)}${m.sixty_sec_wins ? " 🏆" + (m.sixty_sec_wins > 1 ? "×" + m.sixty_sec_wins : "") : ""}
+            ${m.subs || m.absent ? `<div class="small muted">${m.subs ? m.subs + " sub" : ""}${m.subs && m.absent ? ", " : ""}${m.absent ? m.absent + " absent" : ""}</div>` : ""}</td>
+          <td class="pts">${m.points}</td><td>${m.present}</td><td>${m.outside_meetings}</td><td>${m.referrals}</td><td>${m.visitors}</td></tr>`).join("")}</tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>60-second winners</h2>
+      ${sum.meetings.length ? sum.meetings.map(mt => `<div class="kv"><span>${esc(niceDate(mt.date))}</span><span>${esc(mt.winner || "—")}</span></div>`).join("") : `<p class="muted small">No meetings entered this month.</p>`}
+    </div>
+    <div class="card">
+      <h2>How points work</h2>
+      ${Object.entries(st).filter(([k]) => k.startsWith("pts_")).map(([, v]) => `<div class="kv"><span>${esc(v.label.replace("Points: ", "").replace(/^./, c => c.toUpperCase()))}</span><span>${v.value}</span></div>`).join("")}
+    </div>`;
+}
+
+function flagsCard(flags, st) {
+  const win = st.flag_window_months.value, ma = st.flag_unexcused.value, mx = st.flag_subs.value;
+  return `<div class="card">
+    <h2>Attendance flags</h2>
+    <p class="small muted">Last ${win} months. Limit: ${ma} unexcused absences or ${mx} subs.</p>
+    ${flags.length ? flags.map(f => `<div class="flag"><span>${esc(f.name)}</span>
+      <span class="lv ${f.level}">${f.unexcused} absent · ${f.subs} subs${f.level === "over" ? " — at limit" : " — 1 away"}</span></div>`).join("")
+      : `<p class="small" style="color:var(--present)">No one is near the limit.</p>`}
+  </div>`;
+}
+
+function rosterView() {
+  return `<div class="card">
+      <h2>Add a member</h2>
+      <form data-form="addmember">
+        <label class="f" for="mn">Name</label><input class="t" id="mn" name="name" required>
+        <label class="f" for="mc">Company</label><input class="t" id="mc" name="company">
+        <div class="err" id="err"></div>
+        <button class="btn full" type="submit">Add member</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Members</h2>
+      <p class="small muted">Inactive members drop off the meeting list. Their history stays.</p>
+      ${S.members.map(m => `<div class="roster-row ${m.active ? "" : "off"}">
+        <div class="nm"><b>${esc(m.name)}</b><div class="small muted">${esc(m.company || "")}</div></div>
+        <button class="btn ghost" data-act="active" data-id="${m.id}">${m.active ? "Make inactive" : "Reactivate"}</button>
+      </div>`).join("")}
+    </div>`;
+}
+
+function ownerView() {
+  const o = S.owner;
+  if (!o) return `<div class="loading">Loading…</div>`;
+  if (S.ownerSummary) {
+    const c = o.chapters.find(x => x.slug === S.ownerSummary.slug);
+    return `<p><button class="linkbtn" data-act="ownerback">‹ All chapters</button></p><h2>${esc(c.name)}</h2>` +
+      monthView(S.ownerSummary.data, false, c.slug);
+  }
+  const today = iso(new Date());
+  const allFlags = o.chapters.reduce((n, c) => n + c.flags.filter(f => f.level === "over").length, 0);
+  return `<div class="card">
+      <h2>All chapters</h2>
+      <p class="small muted">${o.chapters.length} chapters · ${allFlags} member${allFlags === 1 ? "" : "s"} at the attendance limit.</p>
+    </div>
+    ${o.chapters.map(c => {
+      const days = c.last_meeting ? Math.round((parseISO(today) - parseISO(c.last_meeting)) / 864e5) : null;
+      const late = days === null || days > 9;
+      return `<div class="card chapter-card">
+        <h3>${esc(c.name)}</h3>
+        <div class="small muted">Code: ${esc(c.slug)} · ${DAYS[c.meeting_weekday]}s · ${c.active_members} active members</div>
+        <div class="small ${late ? "warn" : ""}" style="margin-top:6px">${c.last_meeting ? "Last meeting entered: " + esc(niceDate(c.last_meeting)) + (late ? ` (${days} days ago)` : "") : "No meetings entered yet"}</div>
+        <div style="margin-top:8px">${c.flags.length ? c.flags.map(f => `<div class="flag"><span>${esc(f.name)}</span><span class="lv ${f.level}">${f.unexcused} absent · ${f.subs} subs</span></div>`).join("") : `<span class="small" style="color:var(--present)">No attendance flags</span>`}</div>
+        <button class="btn ghost full" style="margin-top:10px" data-act="ownermonth" data-slug="${esc(c.slug)}">Month details</button>
+      </div>`; }).join("")}
+    <div class="card">
+      <h2>Add or update a chapter</h2>
+      <p class="small muted">Use an existing code to rename it, change its day, or reset its PIN.</p>
+      <form data-form="chapter">
+        <label class="f" for="cn">Chapter name</label><input class="t" id="cn" name="name" placeholder="TNT Producers" required>
+        <label class="f" for="cs">Chapter code (one word)</label><input class="t" id="cs" name="slug" placeholder="producers" autocapitalize="none" required>
+        <label class="f" for="cd">Meeting day</label>
+        <select class="t" id="cd" name="day"><option value="">Keep current</option>${DAYS.map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select>
+        <label class="f" for="cp">VP PIN</label><input class="t" id="cp" name="pin" inputmode="numeric" placeholder="Leave blank to keep current">
+        <div class="err" id="err"></div>
+        <button class="btn full" type="submit">Save chapter</button>
+      </form>
+    </div>`;
+}
+
+/* ---------- Actions ---------- */
+async function signIn(slug, pin) {
+  const r = await rpc("login", { p_slug: slug, p_pin: pin });
+  S.auth = { mode: "chapter", slug: r.chapter.slug, pin };
+  store("tnt_auth", S.auth);
+  S.chapter = r.chapter; S.members = r.members; S.settings = r.settings;
+  S.date = lastMeetingDay(r.chapter.meeting_weekday);
+  S.month = iso(new Date()).slice(0, 8) + "01";
+  S.view = "meeting";
+  await loadMeeting();
+}
+
+async function loadMeeting() {
+  S.loading = true; render();
+  try {
+    const r = await rpc("get_meeting", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date });
+    S.entries = {}; r.entries.forEach(e => { S.entries[e.member_id] = { ...blankEntry(e.member_id), ...e, sub_name: e.sub_name || "" }; });
+    S.winner = r.winner || null; S.dirty = false; S.open = new Set();
+  } catch (e) { toast(e.message); }
+  S.loading = false; render();
+}
+
+async function loadMonth() {
+  S.summary = null; render();
+  try { S.summary = await rpc("month_summary", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_month: S.month }); }
+  catch (e) { toast(e.message); }
+  render();
+}
+
+async function loadOwner() {
+  S.owner = null; S.ownerSummary = null; render();
+  S.owner = await rpc("admin_overview", { p_admin_pin: S.auth.pin });
+  render();
+}
+
+async function loadOwnerMonth(slug) {
+  S.ownerSummary = { slug, data: null }; render();
+  try { S.ownerSummary.data = await rpc("admin_month_summary", { p_admin_pin: S.auth.pin, p_slug: slug, p_month: S.month }); }
+  catch (e) { toast(e.message); }
+  render();
+}
+
+async function save() {
+  const entries = Object.values(S.entries).filter(e => e.status).map(e => ({ ...e, sub_name: e.status === "sub" ? e.sub_name : null }));
+  const withActsNoStatus = Object.values(S.entries).filter(e => !e.status && actCount(e) > 0);
+  if (withActsNoStatus.length) {
+    const names = withActsNoStatus.map(e => S.members.find(m => m.id === e.member_id).name).join(", ");
+    toast("Mark attendance for " + names + " first"); return;
+  }
+  S.saving = true; render();
+  try {
+    await rpc("save_meeting", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date, p_winner: S.winner, p_entries: entries });
+    S.dirty = false; toast("Meeting saved");
+  } catch (e) { toast(e.message); }
+  S.saving = false; render();
+}
+
+function confirmLeave() { return !S.dirty || confirm("You have unsaved changes for this meeting. Leave without saving?"); }
+
+function logout() {
+  if (!confirmLeave()) return;
+  const slug = S.auth && S.auth.slug;
+  store("tnt_auth", slug ? { slug } : null);
+  S = { ...S, auth: slug ? { slug } : null, view: "login", chapter: null, members: [], entries: {}, dirty: false, owner: null, ownerSummary: null, summary: null };
+  render();
+}
+
+function entry(id) { return S.entries[id] || (S.entries[id] = blankEntry(id)); }
+
+app.addEventListener("click", async ev => {
+  const b = ev.target.closest("[data-act],[data-go]"); if (!b || b.disabled) return;
+  if (b.tagName === "INPUT" || b.tagName === "SELECT") return;
+  const go = b.dataset.go;
+  if (go) {
+    if (go === "login" || go === "owner-login") { S.view = go; render(); return; }
+    if (S.view === "meeting" && go !== "meeting" && !confirmLeave()) return;
+    if (S.view === "meeting" && go !== "meeting") { S.dirty = false; }
+    S.view = go;
+    if (go === "meeting") await loadMeeting();
+    else if (go === "month") await loadMonth();
+    else render();
+    return;
+  }
+  const act = b.dataset.act, id = b.dataset.id;
+  if (act === "logout") return logout();
+  if (act === "toggle") { S.open.has(id) ? S.open.delete(id) : S.open.add(id); render(); return; }
+  if (act === "status") { const e = entry(id); e.status = e.status === b.dataset.s ? null : b.dataset.s;
+    if (e.status === "sub") S.open.add(id); S.dirty = true; render(); return; }
+  if (act === "inc" || act === "dec") { const e = entry(id); e[b.dataset.k] = Math.max(0, (e[b.dataset.k] || 0) + (act === "inc" ? 1 : -1));
+    if (act === "inc" && !e.status) e.status = "present"; S.dirty = true; render(); return; }
+  if (act === "allpresent") { S.members.filter(m => m.active).forEach(m => { const e = entry(m.id); if (!e.status) e.status = "present"; });
+    S.dirty = true; render(); return; }
+  if (act === "save") return save();
+  if (act === "week") { if (!confirmLeave()) return; S.date = addDays(S.date, Number(b.dataset.n)); return loadMeeting(); }
+  if (act === "mon") { const d = parseISO(S.month); d.setMonth(d.getMonth() + Number(b.dataset.n)); S.month = iso(d);
+    return b.dataset.slug ? loadOwnerMonth(b.dataset.slug) : loadMonth(); }
+  if (act === "active") { const m = S.members.find(x => x.id === id);
+    try { await rpc("update_member", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_member: id, p_name: null, p_company: null, p_active: !m.active });
+      m.active = !m.active; toast(m.active ? m.name + " reactivated" : m.name + " made inactive"); } catch (e) { toast(e.message); }
+    render(); return; }
+  if (act === "ownermonth") { S.month = iso(new Date()).slice(0, 8) + "01"; return loadOwnerMonth(b.dataset.slug); }
+  if (act === "ownerback") { S.ownerSummary = null; render(); return; }
+});
+
+app.addEventListener("change", async ev => {
+  const t = ev.target;
+  if (t.dataset.act === "winner") { S.winner = t.value || null; S.dirty = true; render(); }
+  if (t.dataset.act === "pickdate" && t.value) {
+    if (t.value > iso(new Date())) { t.value = S.date; return; }
+    if (!confirmLeave()) { t.value = S.date; return; }
+    S.date = t.value; await loadMeeting();
+  }
+});
+
+app.addEventListener("input", ev => {
+  const t = ev.target;
+  if (t.dataset.act === "subname") { entry(t.dataset.id).sub_name = t.value; S.dirty = true;
+    const bar = document.querySelector(".savebar"); if (bar) bar.outerHTML = saveBar(); }
+});
+
+app.addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const f = ev.target, fd = new FormData(f), err = f.querySelector("#err"), btn = f.querySelector("button[type=submit]");
+  btn.disabled = true; if (err) err.textContent = "";
+  try {
+    if (f.dataset.form === "login") await signIn(fd.get("slug"), fd.get("pin"));
+    else if (f.dataset.form === "owner-login") {
+      S.auth = { mode: "owner", pin: fd.get("pin") }; S.view = "owner"; S.month = iso(new Date()).slice(0, 8) + "01";
+      try { await loadOwner(); store("tnt_auth", S.auth); } catch (e) { S.auth = null; S.view = "owner-login"; render(); throw e; }
+    } else if (f.dataset.form === "addmember") {
+      await rpc("add_member", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_name: fd.get("name"), p_company: fd.get("company") });
+      const r = await rpc("login", { p_slug: S.auth.slug, p_pin: S.auth.pin }); S.members = r.members;
+      toast(fd.get("name") + " added"); render(); return;
+    } else if (f.dataset.form === "chapter") {
+      const day = fd.get("day");
+      const r = await rpc("admin_save_chapter", { p_admin_pin: S.auth.pin, p_slug: fd.get("slug"), p_name: fd.get("name"),
+        p_weekday: day === "" ? null : Number(day), p_new_pin: fd.get("pin") || null });
+      toast(r.created ? "Chapter added" : "Chapter updated"); await loadOwner(); return;
+    }
+  } catch (e) {
+    const er = document.getElementById("err"); if (er) er.textContent = e.message; else toast(e.message);
+  }
+  const b2 = document.querySelector("form button[type=submit]"); if (b2) b2.disabled = false;
+});
+
+/* ---------- Start ---------- */
+(async () => {
+  if (S.auth && S.auth.mode === "chapter" && S.auth.pin) {
+    try { await signIn(S.auth.slug, S.auth.pin); return; } catch (e) { S.auth = { slug: S.auth.slug }; }
+  } else if (S.auth && S.auth.mode === "owner" && S.auth.pin) {
+    S.view = "owner"; S.month = iso(new Date()).slice(0, 8) + "01";
+    try { await loadOwner(); return; } catch (e) { S.auth = null; }
+  }
+  S.view = "login"; render();
+})();
+})();
+</script>
+</body>
+</html>

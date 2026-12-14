@@ -1,0 +1,9 @@
+{
+  "name": "TNT Attendance",
+  "short_name": "TNT",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#16233a",
+  "theme_color": "#16233a",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
