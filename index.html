@@ -525,6 +525,36 @@ function rosterView() {
     </div>`;
 }
 
+function chapterForm(o) {
+  const ed = S.chapterPick ? o.chapters.find(c => c.slug === S.chapterPick) : null;
+  return `<div class="card" id="chapterform">
+      <h2>Chapters</h2>
+      <p class="small muted">Pick a chapter to rename it, change its meeting day, or reset its VP PIN. Or pick "Add a new chapter."</p>
+      <label class="f" for="cpick">Chapter</label>
+      <select class="t" id="cpick" data-act="chapterpick">
+        <option value="" ${ed ? "" : "selected"}>+ Add a new chapter</option>
+        ${o.chapters.map(c => `<option value="${esc(c.slug)}" ${ed && ed.slug === c.slug ? "selected" : ""}>${esc(c.name)}</option>`).join("")}
+      </select>
+      <form data-form="chapter">
+        <label class="f" for="cn">Chapter name</label>
+        <input class="t" id="cn" name="name" value="${ed ? esc(ed.name) : ""}" placeholder="TNT Producers" required>
+        ${ed ? `<input type="hidden" name="slug" value="${esc(ed.slug)}">
+          <p class="small muted" style="margin:0.5rem 0 0">Chapter code (the VP types this to log in): <b>${esc(ed.slug)}</b>. The code can't be changed.</p>`
+        : `<label class="f" for="cs">Chapter code (one word the VP types to log in)</label>
+          <input class="t" id="cs" name="slug" placeholder="producers" autocapitalize="none" autocomplete="off" required>`}
+        <label class="f" for="cd">Meeting day</label>
+        <select class="t" id="cd" name="day" ${ed ? "" : "required"}>
+          ${ed ? "" : `<option value="">Pick a day</option>`}
+          ${DAYS.map((d, i) => `<option value="${i}" ${ed && ed.meeting_weekday === i ? "selected" : ""}>${d}</option>`).join("")}
+        </select>
+        <label class="f" for="cp">${ed ? "New VP PIN" : "VP PIN"}</label>
+        <input class="t" id="cp" name="pin" inputmode="numeric" autocomplete="off" ${ed ? `placeholder="Leave blank to keep the current PIN"` : `placeholder="At least 4 digits" required`}>
+        <div class="err" id="err"></div>
+        <button class="btn full" type="submit">${ed ? "Save changes" : "Add chapter"}</button>
+      </form>
+    </div>`;
+}
+
 function ownerView() {
   const o = S.owner;
   if (!o) return `<div class="loading">Loading…</div>`;
@@ -574,6 +604,7 @@ function ownerView() {
         <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.6rem">
           <button class="btn ghost" style="flex:1 1 8rem" data-act="ownermonth" data-slug="${esc(c.slug)}">Month details</button>
           <button class="btn ghost" style="flex:1 1 8rem" data-act="ownermembers" data-slug="${esc(c.slug)}">Members</button>
+          <button class="btn ghost" style="flex:1 1 8rem" data-act="chapteredit" data-slug="${esc(c.slug)}">Edit chapter</button>
         </div>
       </div>`; }).join("")}
     <div class="card">
@@ -581,19 +612,7 @@ function ownerView() {
       <p class="small muted">Download every chapter's members in one spreadsheet file, for a master list or the webmaster.</p>
       <button class="btn ghost full" data-act="exportall">Export all chapters and members</button>
     </div>
-    <div class="card">
-      <h2>Add or update a chapter</h2>
-      <p class="small muted">Use an existing code to rename it, change its day, or reset its PIN.</p>
-      <form data-form="chapter">
-        <label class="f" for="cn">Chapter name</label><input class="t" id="cn" name="name" placeholder="TNT Producers" required>
-        <label class="f" for="cs">Chapter code (one word)</label><input class="t" id="cs" name="slug" placeholder="producers" autocapitalize="none" required>
-        <label class="f" for="cd">Meeting day</label>
-        <select class="t" id="cd" name="day"><option value="">Keep current</option>${DAYS.map((d, i) => `<option value="${i}">${d}</option>`).join("")}</select>
-        <label class="f" for="cp">VP PIN</label><input class="t" id="cp" name="pin" inputmode="numeric" placeholder="Leave blank to keep current">
-        <div class="err" id="err"></div>
-        <button class="btn full" type="submit">Save chapter</button>
-      </form>
-    </div>`;
+    ${chapterForm(o)}`;
 }
 
 /* ---------- Actions ---------- */
@@ -666,7 +685,7 @@ function logout() {
   if (!confirmLeave()) return;
   const slug = S.auth && S.auth.slug;
   store("tnt_auth", slug ? { slug } : null);
-  S = { ...S, auth: slug ? { slug } : null, view: "login", chapter: null, members: [], entries: {}, dirty: false, owner: null, ownerSummary: null, ownerMembers: null, summary: null };
+  S = { ...S, auth: slug ? { slug } : null, view: "login", chapter: null, members: [], entries: {}, dirty: false, owner: null, ownerSummary: null, ownerMembers: null, summary: null, chapterPick: null, editing: null };
   render();
 }
 
@@ -706,6 +725,8 @@ app.addEventListener("click", async ev => {
     render(); return; }
   if (act === "ownermonth") { S.month = iso(new Date()).slice(0, 8) + "01"; return loadOwnerMonth(b.dataset.slug); }
   if (act === "ownerback") { const back = !!S.ownerMembers; S.ownerSummary = null; S.ownerMembers = null; return back ? loadOwner() : render(); }
+  if (act === "chapteredit") { S.chapterPick = b.dataset.slug; render();
+    const el = document.getElementById("chapterform"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
   if (act === "ownermembers") { S.editing = null; return loadOwnerMembers(b.dataset.slug); }
   if (act === "edit") { S.editing = id; render(); const f = document.querySelector('form[data-form=editmember] input'); if (f) f.focus(); return; }
   if (act === "editcancel") { S.editing = null; render(); return; }
@@ -729,6 +750,7 @@ app.addEventListener("click", async ev => {
 
 app.addEventListener("change", async ev => {
   const t = ev.target;
+  if (t.dataset.act === "chapterpick") { S.chapterPick = t.value || null; render(); return; }
   if (t.dataset.act === "winner") { S.winner = t.value || null; S.dirty = true; render(); }
   if (t.dataset.act === "pickdate" && t.value) {
     if (t.value > iso(new Date())) { t.value = S.date; return; }
@@ -772,9 +794,12 @@ app.addEventListener("submit", async ev => {
       toast(fd.get("name") + " added"); await loadOwnerMembers(S.ownerMembers.slug); return;
     } else if (f.dataset.form === "chapter") {
       const day = fd.get("day");
+      const code = String(fd.get("slug") || "").toLowerCase().replace(/[^a-z0-9-]/g, "");
+      const taken = !S.chapterPick && S.owner.chapters.find(c => c.slug === code);
+      if (taken) throw new Error("The code \"" + code + "\" is already used by " + taken.name + ". Pick a different code, or pick " + taken.name + " in the Chapter list to edit it.");
       const r = await rpc("admin_save_chapter", { p_admin_pin: S.auth.pin, p_slug: fd.get("slug"), p_name: fd.get("name"),
         p_weekday: day === "" ? null : Number(day), p_new_pin: fd.get("pin") || null });
-      toast(r.created ? "Chapter added" : "Chapter updated"); await loadOwner(); return;
+      S.chapterPick = r.slug; toast(r.created ? "Chapter added" : "Chapter updated"); await loadOwner(); return;
     }
   } catch (e) {
     const er = document.getElementById("err"); if (er) er.textContent = e.message; else toast(e.message);
