@@ -252,8 +252,10 @@ const Demo = (() => {
       const c = db.chapters.find(x => x.slug === p_slug); if (!c) return { error: "No chapter with that code." };
       if (!String(p_name || "").trim()) return { error: "Enter a name." };
       const id = uid(); c.members.push({ id, name: p_name.trim(), company: (p_company || "").trim() || null, active: true }); persist(); return { ok: true, id }; },
-    admin_update_member({ p_admin_pin, p_member, p_active }) { if (p_admin_pin !== db.owner) return badOwner;
-      for (const c of db.chapters) { const m = c.members.find(x => x.id === p_member); if (m) { if (p_active != null) m.active = p_active; persist(); return { ok: true }; } }
+    admin_update_member({ p_admin_pin, p_member, p_name, p_company, p_active }) { if (p_admin_pin !== db.owner) return badOwner;
+      for (const c of db.chapters) { const m = c.members.find(x => x.id === p_member); if (m) {
+        if (p_name && p_name.trim()) m.name = p_name.trim(); if (p_company != null) m.company = p_company.trim() || null;
+        if (p_active != null) m.active = p_active; persist(); return { ok: true }; } }
       return { error: "Member not found." }; },
     admin_delete_member({ p_admin_pin, p_member }) { if (p_admin_pin !== db.owner) return badOwner;
       for (const c of db.chapters) { const i = c.members.findIndex(x => x.id === p_member); if (i >= 0) { c.members.splice(i, 1);
@@ -473,6 +475,34 @@ function flagsCard(flags, st) {
   </div>`;
 }
 
+function memberRows(list, corp) {
+  return list.map(m => S.editing === m.id ? `<form class="roster-row" data-form="editmember" data-id="${m.id}">
+      <div class="nm" style="flex-basis:100%">
+        <label class="f" style="margin-top:0">Name</label><input class="t" name="name" value="${esc(m.name)}" required>
+        <label class="f">Company</label><input class="t" name="company" value="${esc(m.company || "")}">
+      </div>
+      <button class="btn" type="submit">Save</button>
+      <button class="btn ghost" type="button" data-act="editcancel">Cancel</button>
+    </form>` : `<div class="roster-row ${m.active ? "" : "off"}">
+      <div class="nm"><b>${esc(m.name)}</b><div class="small muted">${esc(m.company || "No company entered")}</div></div>
+      <button class="btn ghost" data-act="edit" data-id="${m.id}">Edit</button>
+      <button class="btn ghost" data-act="${corp ? "oactive" : "active"}" data-id="${m.id}">${m.active ? "Make inactive" : "Reactivate"}</button>
+      ${corp ? `<button class="btn ghost warn" data-act="odelete" data-id="${m.id}">Delete</button>` : ""}
+    </div>`).join("");
+}
+
+function csvCell(v) { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+function downloadCSV(filename, rows) {
+  const text = "\ufeff" + rows.map(r => r.map(csvCell).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  a.download = filename; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+const CSV_HEAD = ["Chapter", "Meets", "Name", "Company", "Status"];
+const csvRows = (chapter, members) => members.map(m => [chapter.name, DAYS[chapter.meeting_weekday] + "s", m.name, m.company || "", m.active ? "Active" : "Inactive"]);
+const fileDate = () => iso(new Date());
+
 function rosterView() {
   return `<div class="card">
       <h2>Add a member</h2>
@@ -485,11 +515,13 @@ function rosterView() {
     </div>
     <div class="card">
       <h2>Members</h2>
-      <p class="small muted">Inactive members drop off the meeting list. Their history stays.</p>
-      ${S.members.map(m => `<div class="roster-row ${m.active ? "" : "off"}">
-        <div class="nm"><b>${esc(m.name)}</b><div class="small muted">${esc(m.company || "")}</div></div>
-        <button class="btn ghost" data-act="active" data-id="${m.id}">${m.active ? "Make inactive" : "Reactivate"}</button>
-      </div>`).join("")}
+      <p class="small muted">Tap Edit to fix a name or company. Inactive members drop off the meeting list; their history stays.</p>
+      ${memberRows(S.members, false)}
+    </div>
+    <div class="card">
+      <h2>Export</h2>
+      <p class="small muted">Download this chapter's member list as a spreadsheet file (opens in Excel or Google Sheets).</p>
+      <button class="btn ghost full" data-act="exportvp">Export members</button>
     </div>`;
 }
 
@@ -511,12 +543,13 @@ function ownerView() {
       </div>
       <div class="card">
         <h2>Members</h2>
-        <p class="small muted"><b>Make inactive</b> keeps their history (use when someone leaves). <b>Delete</b> erases them and all their attendance (use for mistakes or duplicates).</p>
-        ${ms === null ? `<div class="loading">Loading…</div>` : ms.length ? ms.map(m => `<div class="roster-row ${m.active ? "" : "off"}">
-          <div class="nm"><b>${esc(m.name)}</b><div class="small muted">${esc(m.company || "")}</div></div>
-          <button class="btn ghost" data-act="oactive" data-id="${m.id}">${m.active ? "Make inactive" : "Reactivate"}</button>
-          <button class="btn ghost warn" data-act="odelete" data-id="${m.id}">Delete</button>
-        </div>`).join("") : `<p class="muted small">No members yet.</p>`}
+        <p class="small muted"><b>Edit</b> fixes a name or company. <b>Make inactive</b> keeps their history (use when someone leaves). <b>Delete</b> erases them and all their attendance (use for mistakes or duplicates).</p>
+        ${ms === null ? `<div class="loading">Loading…</div>` : ms.length ? memberRows(ms, true) : `<p class="muted small">No members yet.</p>`}
+      </div>
+      <div class="card">
+        <h2>Export</h2>
+        <p class="small muted">Download ${esc(c.name)}'s member list as a spreadsheet file (opens in Excel or Google Sheets).</p>
+        <button class="btn ghost full" data-act="exportchapter" ${ms ? "" : "disabled"}>Export this chapter</button>
       </div>`;
   }
   if (S.ownerSummary) {
@@ -543,6 +576,11 @@ function ownerView() {
           <button class="btn ghost" style="flex:1 1 8rem" data-act="ownermembers" data-slug="${esc(c.slug)}">Members</button>
         </div>
       </div>`; }).join("")}
+    <div class="card">
+      <h2>Export</h2>
+      <p class="small muted">Download every chapter's members in one spreadsheet file, for a master list or the webmaster.</p>
+      <button class="btn ghost full" data-act="exportall">Export all chapters and members</button>
+    </div>
     <div class="card">
       <h2>Add or update a chapter</h2>
       <p class="small muted">Use an existing code to rename it, change its day, or reset its PIN.</p>
@@ -642,6 +680,7 @@ app.addEventListener("click", async ev => {
     if (go === "login" || go === "owner-login") { S.view = go; render(); return; }
     if (S.view === "meeting" && go !== "meeting" && !confirmLeave()) return;
     if (S.view === "meeting" && go !== "meeting") { S.dirty = false; }
+    S.editing = null;
     S.view = go;
     if (go === "meeting") await loadMeeting();
     else if (go === "month") await loadMonth();
@@ -667,7 +706,17 @@ app.addEventListener("click", async ev => {
     render(); return; }
   if (act === "ownermonth") { S.month = iso(new Date()).slice(0, 8) + "01"; return loadOwnerMonth(b.dataset.slug); }
   if (act === "ownerback") { const back = !!S.ownerMembers; S.ownerSummary = null; S.ownerMembers = null; return back ? loadOwner() : render(); }
-  if (act === "ownermembers") return loadOwnerMembers(b.dataset.slug);
+  if (act === "ownermembers") { S.editing = null; return loadOwnerMembers(b.dataset.slug); }
+  if (act === "edit") { S.editing = id; render(); const f = document.querySelector('form[data-form=editmember] input'); if (f) f.focus(); return; }
+  if (act === "editcancel") { S.editing = null; render(); return; }
+  if (act === "exportvp") { downloadCSV(S.chapter.slug + "-members-" + fileDate() + ".csv", [CSV_HEAD, ...csvRows(S.chapter, S.members)]); toast("Export downloaded"); return; }
+  if (act === "exportchapter") { const c = S.owner.chapters.find(x => x.slug === S.ownerMembers.slug);
+    downloadCSV(c.slug + "-members-" + fileDate() + ".csv", [CSV_HEAD, ...csvRows(c, S.ownerMembers.members)]); toast("Export downloaded"); return; }
+  if (act === "exportall") { b.disabled = true;
+    try { const rows = [CSV_HEAD];
+      for (const c of S.owner.chapters) { const r = await rpc("admin_chapter_members", { p_admin_pin: S.auth.pin, p_slug: c.slug }); rows.push(...csvRows(c, r.members)); }
+      downloadCSV("tnt-all-members-" + fileDate() + ".csv", rows); toast("Export downloaded"); } catch (e) { toast(e.message); }
+    b.disabled = false; return; }
   if (act === "oactive") { const m = S.ownerMembers.members.find(x => x.id === id);
     try { await rpc("admin_update_member", { p_admin_pin: S.auth.pin, p_member: id, p_name: null, p_company: null, p_active: !m.active });
       toast(m.active ? m.name + " made inactive" : m.name + " reactivated"); } catch (e) { toast(e.message); }
@@ -707,6 +756,17 @@ app.addEventListener("submit", async ev => {
       await rpc("add_member", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_name: fd.get("name"), p_company: fd.get("company") });
       const r = await rpc("login", { p_slug: S.auth.slug, p_pin: S.auth.pin }); S.members = r.members;
       toast(fd.get("name") + " added"); render(); return;
+    } else if (f.dataset.form === "editmember") {
+      const args = { p_member: f.dataset.id, p_name: fd.get("name"), p_company: fd.get("company") || "", p_active: null };
+      if (S.view === "owner") {
+        await rpc("admin_update_member", { p_admin_pin: S.auth.pin, ...args });
+        S.editing = null; toast("Saved"); await loadOwnerMembers(S.ownerMembers.slug);
+      } else {
+        await rpc("update_member", { p_slug: S.auth.slug, p_pin: S.auth.pin, ...args });
+        const r = await rpc("login", { p_slug: S.auth.slug, p_pin: S.auth.pin }); S.members = r.members;
+        S.editing = null; toast("Saved"); render();
+      }
+      return;
     } else if (f.dataset.form === "owneraddmember") {
       await rpc("admin_add_member", { p_admin_pin: S.auth.pin, p_slug: S.ownerMembers.slug, p_name: fd.get("name"), p_company: fd.get("company") });
       toast(fd.get("name") + " added"); await loadOwnerMembers(S.ownerMembers.slug); return;
