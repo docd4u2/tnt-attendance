@@ -8,107 +8,119 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
+  /* All sizes in rem/em so the layout grows with the phone's font-size setting. */
   :root {
-    --bg: #f4f5f7; --card: #ffffff; --ink: #16233a; --muted: #667085; --line: #e3e6eb;
+    --bg: #f4f5f7; --card: #ffffff; --ink: #16233a; --muted: #5b6475; --line: #e3e6eb;
     --brand: #16233a; --accent: #e8702a; --accent-ink: #ffffff;
     --present: #1f8a4c; --sub: #2f6fd6; --excused: #8a6d1f; --absent: #c2362f;
     --present-bg: #e6f4ec; --sub-bg: #e7effc; --excused-bg: #f6f0dc; --absent-bg: #fbe8e7;
-    --radius: 14px;
+    --radius: 0.9rem;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0f1522; --card: #182133; --ink: #eef1f6; --muted: #9aa4b5; --line: #273248;
+      --bg: #0f1522; --card: #182133; --ink: #eef1f6; --muted: #a3adbd; --line: #2b3750;
       --brand: #0b1220; --present-bg: #163526; --sub-bg: #172a4a; --excused-bg: #3a3218; --absent-bg: #43201e;
       --present: #4fc184; --sub: #79a6f2; --excused: #d8b85a; --absent: #f07a72;
     }
   }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; min-width: 0; }
+  html { font-size: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html, body { margin: 0; background: var(--bg); color: var(--ink);
-    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.35; overflow-wrap: break-word; }
+  body { font-size: 1rem; }
   button, input, select { font: inherit; color: inherit; }
   button { cursor: pointer; }
-  .wrap { max-width: 640px; margin: 0 auto; padding: 0 16px 120px; }
-  header.top { background: var(--brand); color: #fff; padding: 14px 16px 0; position: sticky; top: 0; z-index: 5; }
-  header.top .row1 { max-width: 640px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
-  header.top h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 650; }
-  header.top .out { background: transparent; border: 1px solid rgba(255,255,255,.35); color: #fff; border-radius: 999px; padding: 4px 12px; font-size: 13px; }
-  nav.tabs { max-width: 640px; margin: 10px auto 0; display: flex; }
-  nav.tabs button { flex: 1; background: none; border: 0; color: rgba(255,255,255,.7); padding: 10px 0 12px; font-weight: 600; font-size: 15px; border-bottom: 3px solid transparent; }
+  .wrap { max-width: 40rem; margin: 0 auto; padding: 0 min(1rem, 4vw) 9rem; }
+  header.top { background: var(--brand); color: #fff; padding: 0.8rem min(1rem, 4vw) 0; position: sticky; top: 0; z-index: 5; }
+  header.top .row1 { max-width: 40rem; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+  header.top h1 { font-size: 1.1rem; margin: 0; flex: 1 1 8rem; font-weight: 650; }
+  header.top .out { background: transparent; border: 1px solid rgba(255,255,255,.35); color: #fff; border-radius: 999px; padding: 0.25em 0.8em; font-size: 0.85rem; }
+  nav.tabs { max-width: 40rem; margin: 0.5rem auto 0; display: flex; }
+  nav.tabs button { flex: 1 1 0; background: none; border: 0; color: rgba(255,255,255,.75); padding: 0.6em 0.1em 0.7em; font-weight: 600; font-size: min(0.9rem, 4.6vw); white-space: nowrap; border-bottom: 3px solid transparent; }
   nav.tabs button.on { color: #fff; border-bottom-color: var(--accent); }
-  .demo { background: #fff3cd; color: #5c4400; text-align: center; font-size: 13px; padding: 6px 12px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-top: 14px; }
+  .demo { background: #fff3cd; color: #5c4400; text-align: center; font-size: 0.85rem; padding: 0.4em 0.75em; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: min(1rem, 4vw); margin-top: 0.9rem; }
   .muted { color: var(--muted); }
-  .small { font-size: 13px; }
-  h2 { font-size: 19px; margin: 0 0 4px; }
-  label.f { display: block; font-size: 14px; font-weight: 600; margin: 14px 0 6px; }
-  input.t, select.t { width: 100%; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 12px; font-size: 16px; }
-  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 12px; padding: 13px 18px; font-weight: 650; background: var(--accent); color: var(--accent-ink); }
+  .small { font-size: 0.85rem; }
+  h2 { font-size: 1.2rem; margin: 0 0 0.25rem; }
+  label.f { display: block; font-size: 0.9rem; font-weight: 600; margin: 0.9rem 0 0.4rem; }
+  input.t, select.t { width: 100%; border: 1px solid var(--line); background: var(--card); border-radius: 0.6rem; padding: 0.7em; font-size: 1rem; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4em; border: 0; border-radius: 0.75rem; padding: 0.8em 1.1em; font-weight: 650; background: var(--accent); color: var(--accent-ink); text-align: center; }
   .btn.full { width: 100%; }
   .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
   .btn:disabled { opacity: .45; cursor: default; }
-  .err { color: var(--absent); font-size: 14px; margin-top: 10px; min-height: 1em; }
-  .linkbtn { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 8px 0; }
+  .err { color: var(--absent); font-size: 0.9rem; margin-top: 0.6rem; min-height: 1em; }
+  .linkbtn { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 0.5em 0; text-align: left; }
 
-  .datebar { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
-  .datebar .arrow { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); font-size: 20px; }
-  .datebar .mid { flex: 1; text-align: center; }
-  .datebar .mid b { display: block; font-size: 17px; }
-  .datebar input[type=date] { border: 0; background: none; color: var(--muted); font-size: 13px; text-align: center; }
-  .tally { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; align-items: center; }
-  .pill { font-size: 13px; padding: 4px 10px; border-radius: 999px; font-weight: 600; }
+  .datebar { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.9rem; }
+  .datebar .arrow { flex: 0 0 auto; width: 2.75rem; height: 2.75rem; border-radius: 0.75rem; border: 1px solid var(--line); background: var(--card); font-size: 1.25rem; }
+  .datebar .mid { flex: 1 1 auto; text-align: center; }
+  .datebar .mid b { display: block; font-size: 1.05rem; }
+  .datebar input[type=date] { border: 0; background: none; color: var(--muted); font-size: 0.85rem; text-align: center; max-width: 100%; }
+  .tally { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; align-items: center; }
+  .pill { font-size: 0.85rem; padding: 0.25em 0.65em; border-radius: 999px; font-weight: 600; }
   .pill.present { background: var(--present-bg); color: var(--present); }
   .pill.sub { background: var(--sub-bg); color: var(--sub); }
   .pill.excused { background: var(--excused-bg); color: var(--excused); }
   .pill.absent { background: var(--absent-bg); color: var(--absent); }
   .pill.none { background: var(--line); color: var(--muted); }
-  .tally .grow { flex: 1; }
+  .tally .grow { flex: 1 1 0; }
 
-  .member { border-top: 1px solid var(--line); padding: 12px 0; }
-  .member:first-child { border-top: 0; }
-  .mhead { display: flex; align-items: center; gap: 10px; }
-  .mname { flex: 1; text-align: left; background: none; border: 0; padding: 0; min-width: 0; }
-  .mname b { display: block; font-size: 16px; font-weight: 620; }
-  .mname span { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mname .acts { color: var(--accent); font-weight: 600; }
-  .seg { display: flex; gap: 4px; flex-shrink: 0; }
-  .seg button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-weight: 700; font-size: 14px; color: var(--muted); }
+  /* Member row: name on its own line, the four attendance buttons share a full-width row below. */
+  .member { border-top: 1px solid var(--line); padding: 0.8rem 0; }
+  .member:first-child { border-top: 0; padding-top: 0.2rem; }
+  .mhead { display: flex; flex-direction: column; gap: 0.5rem; }
+  .mname { text-align: left; background: none; border: 0; padding: 0; width: 100%; }
+  .mname b { display: block; font-size: 1.05rem; font-weight: 650; }
+  .mname span { display: block; font-size: 0.85rem; color: var(--muted); }
+  .mname .acts { display: inline; color: var(--accent); font-weight: 600; }
+  /* Four across normally; 2 x 2 when the font is large. */
+  .seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.2rem, 1fr)); gap: 0.35rem; width: 100%; }
+  .seg button { min-height: 2.75rem; padding: 0.3em 0.1em; border-radius: 0.6rem; border: 1px solid var(--line); background: var(--card); font-weight: 700; font-size: 0.85rem; color: var(--muted); white-space: nowrap; }
   .seg button.on.present { background: var(--present); border-color: var(--present); color: #fff; }
   .seg button.on.sub { background: var(--sub); border-color: var(--sub); color: #fff; }
   .seg button.on.excused { background: var(--excused); border-color: var(--excused); color: #fff; }
   .seg button.on.absent { background: var(--absent); border-color: var(--absent); color: #fff; }
-  .detail { margin-top: 10px; padding: 12px; background: var(--bg); border-radius: 12px; }
-  .counters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .ctr { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
-  .ctr .lbl { font-size: 12px; color: var(--muted); min-height: 2.4em; }
-  .ctr .ctl { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
-  .ctr .ctl button { width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); font-size: 18px; font-weight: 700; }
-  .ctr .ctl output { font-size: 18px; font-weight: 700; min-width: 2ch; text-align: center; }
+  .detail { margin-top: 0.6rem; padding: min(0.75rem, 3vw); background: var(--bg); border-radius: 0.75rem; }
+  /* Counters: two across when they fit, one across when the font is large. */
+  .counters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 0.5rem; }
+  .ctr { background: var(--card); border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.5rem 0.6rem; display: flex; flex-direction: column; justify-content: space-between; gap: 0.3rem; }
+  .ctr .lbl { font-size: 0.85rem; color: var(--muted); }
+  .ctr .ctl { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+  .ctr .ctl button { flex: 0 0 auto; width: 2.5rem; height: 2.5rem; border-radius: 0.55rem; border: 1px solid var(--line); background: var(--bg); font-size: 1.15rem; font-weight: 700; }
+  .ctr .ctl output { flex: 1 1 auto; font-size: 1.15rem; font-weight: 700; text-align: center; }
   .ctr.has { border-color: var(--accent); }
 
-  .savebar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); z-index: 6; }
-  .savebar .in { max-width: 640px; margin: 0 auto; display: flex; gap: 10px; align-items: center; }
-  .savebar .state { flex: 1; font-size: 13px; color: var(--muted); }
+  .savebar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 0.6rem 1rem calc(0.6rem + env(safe-area-inset-bottom)); z-index: 6; }
+  .savebar .in { max-width: 40rem; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 0.4rem 0.75rem; align-items: center; }
+  .savebar .state { flex: 1 1 6rem; font-size: 0.85rem; color: var(--muted); }
+  .savebar .btn { flex: 1 1 9rem; }
 
-  table.lb { width: 100%; border-collapse: collapse; font-size: 14px; }
-  table.lb th { text-align: right; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; padding: 6px 4px; }
-  table.lb th:first-child, table.lb td:first-child { text-align: left; }
-  table.lb td { text-align: right; padding: 9px 4px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
-  table.lb td.pts { font-weight: 750; }
-  table.lb tr.lead td { background: var(--present-bg); }
-  .flag { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  /* Leaderboard as stacked rows instead of a wide table. */
+  .lbrow { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.6rem 0.4rem; border-top: 1px solid var(--line); }
+  .lbrow:first-child { border-top: 0; }
+  .lbrow.lead { background: var(--present-bg); border-radius: 0.5rem; }
+  .lbrow .rk { flex: 0 0 auto; color: var(--muted); font-size: 0.85rem; min-width: 1.5em; }
+  .lbrow .who { flex: 1 1 auto; }
+  .lbrow .who b { font-weight: 620; }
+  .lbrow .who div { font-size: 0.8rem; color: var(--muted); }
+  .lbrow .pts { flex: 0 0 auto; font-weight: 750; font-size: 1.1rem; text-align: right; }
+  .lbrow .pts small { display: block; font-size: 0.7rem; font-weight: 500; color: var(--muted); }
+  .flag { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 0.6rem; padding: 0.5rem 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
   .flag:first-of-type { border-top: 0; }
   .flag .lv { font-weight: 700; }
   .flag .lv.over { color: var(--absent); }
   .flag .lv.near { color: var(--excused); }
-  .kv { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; color: var(--muted); }
-  .roster-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .kv { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 0.75rem; font-size: 0.85rem; padding: 0.2rem 0; color: var(--muted); }
+  .roster-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.6rem 0; border-top: 1px solid var(--line); }
   .roster-row:first-child { border-top: 0; }
-  .roster-row .nm { flex: 1; }
+  .roster-row .nm { flex: 1 1 10rem; }
+  .roster-row .btn { flex: 0 1 auto; }
   .roster-row.off .nm { opacity: .5; text-decoration: line-through; }
-  .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 14px; z-index: 9; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast { position: fixed; left: 1rem; right: 1rem; bottom: 6.5rem; margin: 0 auto; max-width: 30rem; text-align: center; background: var(--ink); color: var(--bg); padding: 0.6em 1em; border-radius: 1rem; font-size: 0.9rem; z-index: 9; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
-  .loading { text-align: center; padding: 40px 0; color: var(--muted); }
-  .chapter-card h3 { margin: 0; font-size: 16px; }
+  .loading { text-align: center; padding: 2.5rem 0; color: var(--muted); }
+  .chapter-card h3 { margin: 0; font-size: 1.05rem; }
   .warn { color: var(--absent); font-weight: 600; }
 </style>
 </head>
@@ -376,7 +388,7 @@ function memberRow(m) {
         <span>${n ? `<span class="acts">${n} on slip</span> · ` : ""}${esc(m.company || "")}${e.status === "sub" && e.sub_name ? " · sub: " + esc(e.sub_name) : ""}</span>
       </button>
       <div class="seg" role="group" aria-label="Attendance for ${esc(m.name)}">
-        ${STATUSES.map(s => `<button class="${s.key} ${e.status === s.key ? "on" : ""}" data-act="status" data-id="${m.id}" data-s="${s.key}" title="${s.label}" aria-label="${s.label}" aria-pressed="${e.status === s.key}">${s.short}</button>`).join("")}
+        ${STATUSES.map(s => `<button class="${s.key} ${e.status === s.key ? "on" : ""}" data-act="status" data-id="${m.id}" data-s="${s.key}" title="${s.label}" aria-label="${s.label}" aria-pressed="${e.status === s.key}">${s.label}</button>`).join("")}
       </div>
     </div>
     ${open ? `<div class="detail">
@@ -417,13 +429,11 @@ function monthView(sum, isChapter, slugForOwner) {
       <p class="small muted">${sum.meetings.length} meeting${sum.meetings.length === 1 ? "" : "s"} entered.
         ${top ? `Leading: <b>${esc(top.name)}</b> (${top.points} pts).` : ""}
         ${refTop && refTop.referrals ? `Referral leader: <b>${esc(refTop.name)}</b> (${refTop.referrals}).` : ""}</p>
-      <table class="lb">
-        <thead><tr><th>Member</th><th>Pts</th><th>Att</th><th>1-to-1</th><th>Ref</th><th>Vis</th></tr></thead>
-        <tbody>${ms.map((m, i) => `<tr class="${top && m.points === top.points ? "lead" : ""}">
-          <td>${esc(m.name)}${m.sixty_sec_wins ? " 🏆" + (m.sixty_sec_wins > 1 ? "×" + m.sixty_sec_wins : "") : ""}
-            ${m.subs || m.absent ? `<div class="small muted">${m.subs ? m.subs + " sub" : ""}${m.subs && m.absent ? ", " : ""}${m.absent ? m.absent + " absent" : ""}</div>` : ""}</td>
-          <td class="pts">${m.points}</td><td>${m.present}</td><td>${m.outside_meetings}</td><td>${m.referrals}</td><td>${m.visitors}</td></tr>`).join("")}</tbody>
-      </table>
+      <div>${ms.map((m, i) => `<div class="lbrow ${top && m.points === top.points ? "lead" : ""}">
+          <span class="rk">${i + 1}</span>
+          <div class="who"><b>${esc(m.name)}</b>${m.sixty_sec_wins ? " 🏆" + (m.sixty_sec_wins > 1 ? "×" + m.sixty_sec_wins : "") : ""}
+            <div>Present ${m.present} · 1-to-1s ${m.outside_meetings} · Referrals ${m.referrals} · Visitors ${m.visitors}${m.subs ? " · " + m.subs + " sub" : ""}${m.absent ? " · " + m.absent + " absent" : ""}</div></div>
+          <span class="pts">${m.points}<small>pts</small></span></div>`).join("")}</div>
     </div>
     <div class="card">
       <h2>60-second winners</h2>
