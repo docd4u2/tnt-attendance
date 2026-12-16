@@ -417,6 +417,10 @@ function meetingView() {
       <span class="grow"></span>
       ${counts.none ? `<button class="linkbtn small" data-act="allpresent">Mark rest present</button>` : ""}
     </div>
+    ${(() => { const pres = active.filter(m => (S.entries[m.id] || {}).status === "present");
+      const on = pres.length && pres.every(m => (S.entries[m.id].social || 0) > 0);
+      return `<button class="btn ${on ? "" : "ghost"} full" data-act="socialall" ${pres.length ? "" : "disabled"} style="margin-top:0.6rem">${on ? "✓ Social counted for everyone present" : "🎉 This meeting was a TNT social"}</button>
+        <p class="small muted" style="text-align:center;margin:0.3rem 0 0">${pres.length ? "Gives everyone marked Present a social. Tap again to undo." : "Mark attendance first, then tap this for a social (like a lunch)."}</p>`; })()}
     <div class="card">
       ${active.map(memberRow).join("") || `<p class="muted">No members yet. Add them on the Roster tab.</p>`}
     </div>
@@ -775,6 +779,10 @@ app.addEventListener("click", async ev => {
     if (e.status === "sub") S.open.add(id); S.dirty = true; render(); return; }
   if (act === "inc" || act === "dec") { const e = entry(id); e[b.dataset.k] = Math.max(0, (e[b.dataset.k] || 0) + (act === "inc" ? 1 : -1));
     if (act === "inc" && !e.status) e.status = "present"; S.dirty = true; render(); return; }
+  if (act === "socialall") { const pres = S.members.filter(m => m.active && (S.entries[m.id] || {}).status === "present");
+    const on = pres.every(m => (S.entries[m.id].social || 0) > 0);
+    pres.forEach(m => { const e = entry(m.id); e.social = on ? 0 : Math.max(1, e.social || 0); });
+    S.dirty = true; render(); return; }
   if (act === "allpresent") { S.members.filter(m => m.active).forEach(m => { const e = entry(m.id); if (!e.status) e.status = "present"; });
     S.dirty = true; render(); return; }
   if (act === "save") return save();
