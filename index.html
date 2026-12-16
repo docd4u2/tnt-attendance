@@ -55,7 +55,7 @@
   .datebar { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.9rem; }
   .datebar .arrow { flex: 0 0 auto; width: 2.75rem; height: 2.75rem; border-radius: 0.75rem; border: 1px solid var(--line); background: var(--card); font-size: 1.25rem; }
   .datebar .mid { flex: 1 1 auto; text-align: center; }
-  .datebar .mid b { display: block; font-size: 1.05rem; }
+  .datebar .mid b { display: block; font-size: min(1.05rem, 5.2vw); }
   .datebar input[type=date] { border: 0; background: none; color: var(--muted); font-size: 0.85rem; text-align: center; max-width: 100%; }
   .tally { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; align-items: center; }
   .pill { font-size: 0.85rem; padding: 0.25em 0.65em; border-radius: 999px; font-weight: 600; }
@@ -105,6 +105,14 @@
   .lbrow .who b { font-weight: 620; }
   .lbrow .who div { font-size: 0.8rem; color: var(--muted); }
   .lbrow .pts { flex: 0 0 auto; font-weight: 750; font-size: 1.1rem; text-align: right; }
+  .lbrow .who { min-width: 0; }
+  .lbrow .who .stats span { white-space: nowrap; }
+  .goal { margin: 0.35rem 0; }
+  .bar { height: 0.5rem; background: var(--line); border-radius: 1rem; overflow: hidden; margin-top: 0.2rem; }
+  .bar i { display: block; height: 100%; background: var(--present); }
+  .drawn { background: var(--present-bg); border-radius: 0.6rem; padding: 0.8rem; text-align: center; font-size: 1.15rem; }
+  .rules { padding-left: 1.4rem; margin: 0.4rem 0; }
+  .rules li { margin: 0.2rem 0; }
   .lbrow .pts small { display: block; font-size: 0.7rem; font-weight: 500; color: var(--muted); }
   .flag { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 0.6rem; padding: 0.5rem 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
   .flag:first-of-type { border-top: 0; }
@@ -157,10 +165,7 @@ async function rpc(fn, args) {
 const Demo = (() => {
   const KEY = "tnt_demo_v1";
   const SETTINGS = {
-    pts_present: [1, "Points: attended in person"], pts_outside_meeting: [2, "Points: each outside meeting (1-to-1)"],
-    pts_cross_network: [1, "Points: visited / subbed at another chapter"], pts_training: [2, "Points: TNT training"],
-    pts_visitor: [5, "Points: each visitor brought"], pts_sponsored: [5, "Points: sponsored a new member"],
-    pts_sixty_sec: [1, "Points: 60-second winner"], pts_referral: [0, "Points: each referral given (tracked, not scored)"],
+    outside_meetings_required: [4, "Outside meetings required each month"],
     flag_unexcused: [2, "Flag at this many unexcused absences"], flag_subs: [5, "Flag at this many substitutes"],
     flag_window_months: [6, "Months counted for absence/sub flags"]
   };
@@ -201,21 +206,25 @@ const Demo = (() => {
     const pre = monthDate.slice(0, 7);
     const mts = Object.entries(db.meetings[c.slug] || {}).filter(([d]) => d.startsWith(pre)).sort();
     const members = c.members.filter(m => m.active).map(m => {
-      const r = { id: m.id, name: m.name, company: m.company, present: 0, subs: 0, excused: 0, absent: 0, outside_meetings: 0,
-        cross_networked: 0, visitors: 0, sponsored: 0, training: 0, referrals: 0, sixty_sec_wins: 0 };
+      const r = { id: m.id, name: m.name, company: m.company, present: 0, subs: 0, excused: 0, absent: 0, sixty_sec_wins: 0, points: 0 };
+      for (const a of ACTS) r[a.key] = 0;
       for (const [, mt] of mts) {
         if (mt.winner === m.id) r.sixty_sec_wins++;
         const e = mt.entries[m.id]; if (!e) continue;
         if (e.status === "present") r.present++; if (e.status === "sub") r.subs++;
         if (e.status === "excused") r.excused++; if (e.status === "absent") r.absent++;
         for (const k of ACTS.map(a => a.key)) r[k] += e[k] || 0;
+        r.points += weekEntries(e);
       }
-      r.points = r.present * S("pts_present") + r.outside_meetings * S("pts_outside_meeting") + r.cross_networked * S("pts_cross_network")
-        + r.training * S("pts_training") + r.visitors * S("pts_visitor") + r.sponsored * S("pts_sponsored")
-        + r.sixty_sec_wins * S("pts_sixty_sec") + r.referrals * S("pts_referral");
+      r.points += r.sixty_sec_wins;
       return r;
     }).sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
+    const tot = k => members.reduce((n, m) => n + m[k], 0);
+    const w = (db.winners || {})[c.slug + pre];
     return { month: pre + "-01", members, flags: flags(c), settings: settingsJson(),
+      board: { referrals: tot("referrals"), outside_meetings: tot("outside_meetings"), visitors: tot("visitors"),
+        new_members: c.members.filter(m => (m.created || "").startsWith(pre)).length },
+      goals: (db.goals || {})[c.slug + pre] || null, drawn: w || null,
       meetings: mts.map(([d, mt]) => ({ date: d, winner: (c.members.find(m => m.id === mt.winner) || {}).name || null })) };
   }
   const fns = {
@@ -231,9 +240,23 @@ const Demo = (() => {
       db.meetings[c.slug][p_date] = { winner: p_winner, entries: Object.fromEntries(p_entries.map(e => [e.member_id, e])) };
       persist(); return { ok: true, saved: p_entries.length }; },
     month_summary({ p_slug, p_pin, p_month }) { const c = ch(p_slug, p_pin); if (!c) return bad; return month(c, p_month); },
+    set_goals({ p_slug, p_pin, p_month, p_referrals, p_new_members, p_outside_meetings, p_visitors }) { const c = ch(p_slug, p_pin); if (!c) return bad;
+      db.goals = db.goals || {}; db.goals[c.slug + p_month.slice(0, 7)] = { referrals: p_referrals || 0, new_members: p_new_members || 0,
+        outside_meetings: p_outside_meetings || 0, visitors: p_visitors || 0 }; persist(); return { ok: true }; },
+    draw_member_of_month({ p_slug, p_pin, p_month }) { const c = ch(p_slug, p_pin); if (!c) return bad;
+      db.winners = db.winners || {}; const k = c.slug + p_month.slice(0, 7);
+      if (db.winners[k]) return { error: "Member of the Month for this month was already drawn: " + db.winners[k].name + "." };
+      const ms = month(c, p_month).members; const total = ms.reduce((n, m) => n + m.points, 0);
+      if (!total) return { error: "No one has any entries this month yet." };
+      let pick = 1 + Math.floor(Math.random() * total);
+      for (const m of ms) { pick -= m.points; if (pick <= 0) {
+        db.winners[k] = { name: m.name, entries: m.points, total, drawn_at: new Date().toISOString() }; persist();
+        return { ok: true, name: m.name, entries: m.points, total }; } } },
+    admin_clear_draw({ p_admin_pin, p_slug, p_month }) { if (p_admin_pin !== db.owner) return badOwner;
+      if (db.winners) delete db.winners[p_slug + p_month.slice(0, 7)]; persist(); return { ok: true }; },
     add_member({ p_slug, p_pin, p_name, p_company }) { const c = ch(p_slug, p_pin); if (!c) return bad;
       if (!String(p_name || "").trim()) return { error: "Enter a name." };
-      const id = uid(); c.members.push({ id, name: p_name.trim(), company: (p_company || "").trim() || null, active: true });
+      const id = uid(); c.members.push({ id, name: p_name.trim(), company: (p_company || "").trim() || null, active: true, created: iso(new Date()) });
       persist(); return { ok: true, id }; },
     update_member({ p_slug, p_pin, p_member, p_name, p_company, p_active }) { const c = ch(p_slug, p_pin); if (!c) return bad;
       const m = c.members.find(x => x.id === p_member); if (!m) return { error: "Member not found in this chapter." };
@@ -242,7 +265,8 @@ const Demo = (() => {
     admin_overview({ p_admin_pin }) { if (p_admin_pin !== db.owner) return { error: "Wrong corporate PIN. (Demo: 0000)" };
       return { chapters: db.chapters.map(c => ({ slug: c.slug, name: c.name, meeting_weekday: c.meeting_weekday,
         active_members: c.members.filter(m => m.active).length,
-        last_meeting: Object.keys(db.meetings[c.slug] || {}).sort().pop() || null, flags: flags(c) })), settings: settingsJson() }; },
+        last_meeting: Object.keys(db.meetings[c.slug] || {}).sort().pop() || null, flags: flags(c),
+        winners: Object.entries(db.winners || {}).filter(([k]) => k.startsWith(c.slug)).map(([k, w]) => ({ month: k.slice(c.slug.length) + "-01", name: w.name })).sort((a, b) => b.month.localeCompare(a.month)).slice(0, 2) })), settings: settingsJson() }; },
     admin_month_summary({ p_admin_pin, p_slug, p_month }) { if (p_admin_pin !== db.owner) return badOwner;
       const c = db.chapters.find(x => x.slug === p_slug); if (!c) return { error: "No chapter with that code." }; return month(c, p_month); },
     admin_chapter_members({ p_admin_pin, p_slug }) { if (p_admin_pin !== db.owner) return badOwner;
@@ -251,7 +275,7 @@ const Demo = (() => {
     admin_add_member({ p_admin_pin, p_slug, p_name, p_company }) { if (p_admin_pin !== db.owner) return badOwner;
       const c = db.chapters.find(x => x.slug === p_slug); if (!c) return { error: "No chapter with that code." };
       if (!String(p_name || "").trim()) return { error: "Enter a name." };
-      const id = uid(); c.members.push({ id, name: p_name.trim(), company: (p_company || "").trim() || null, active: true }); persist(); return { ok: true, id }; },
+      const id = uid(); c.members.push({ id, name: p_name.trim(), company: (p_company || "").trim() || null, active: true, created: iso(new Date()) }); persist(); return { ok: true, id }; },
     admin_update_member({ p_admin_pin, p_member, p_name, p_company, p_active }) { if (p_admin_pin !== db.owner) return badOwner;
       for (const c of db.chapters) { const m = c.members.find(x => x.id === p_member); if (m) {
         if (p_name && p_name.trim()) m.name = p_name.trim(); if (p_company != null) m.company = p_company.trim() || null;
@@ -275,14 +299,21 @@ const Demo = (() => {
 })();
 
 /* ---------- Helpers ---------- */
+/* Gayle's rules: each of these earns 1 raffle entry per week if it happened at all (referrals are tracked, not entries). */
 const ACTS = [
-  { key: "outside_meetings", label: "Outside meetings (1-to-1s)" },
-  { key: "referrals", label: "Referrals given" },
-  { key: "visitors", label: "Visitors brought" },
-  { key: "cross_networked", label: "Visited / subbed at another chapter" },
-  { key: "training", label: "TNT training attended" },
-  { key: "sponsored", label: "Sponsored a new member" }
+  { key: "outside_meetings", label: "Outside meetings (1-to-1s)", entry: true },
+  { key: "referrals", label: "Referrals given", entry: false },
+  { key: "visitors", label: "Visitors who attended", entry: true },
+  { key: "cross_networked", label: "Visited another chapter", entry: true },
+  { key: "subbed_other", label: "Subbed at another chapter", entry: true },
+  { key: "social", label: "TNT social attended", entry: true },
+  { key: "training", label: "Corporate training / workshop", entry: true },
+  { key: "sponsored", label: "Sponsored a new member", entry: true }
 ];
+const weekEntries = e => (e.status === "present" ? 1 : 0) + ACTS.filter(a => a.entry && (e[a.key] || 0) > 0).length;
+const ENTRY_RULES = ["Attended own chapter meeting", "Visited another chapter (1 or more)", "Attended a TNT social",
+  "Subbed at another chapter (1 or more)", "Had at least 1 outside meeting (4 required each month)", "Attended a Corporate training or workshop",
+  "Had a visitor attend (1 or more)", "Sponsored a new member", "Won the 60-second commercial"];
 const STATUSES = [
   { key: "present", short: "P", label: "Present" },
   { key: "sub", short: "S", label: "Sub" },
@@ -302,7 +333,7 @@ function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e)
 let toastTimer;
 function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2200); }
-const blankEntry = id => ({ member_id: id, status: null, sub_name: "", outside_meetings: 0, cross_networked: 0, visitors: 0, sponsored: 0, training: 0, referrals: 0 });
+const blankEntry = id => ({ member_id: id, status: null, sub_name: "", outside_meetings: 0, cross_networked: 0, visitors: 0, sponsored: 0, training: 0, referrals: 0, social: 0, subbed_other: 0 });
 const actCount = e => ACTS.reduce((n, a) => n + (e[a.key] || 0), 0);
 
 /* ---------- State ---------- */
@@ -437,38 +468,69 @@ function monthView(sum, isChapter, slugForOwner) {
     <button class="arrow" data-act="mon" data-n="1" ${slugForOwner ? `data-slug="${slugForOwner}"` : ""} aria-label="Next month" ${S.month >= iso(new Date()).slice(0, 7) + "-01" ? "disabled" : ""}>›</button>
   </div>`;
   if (!sum) return picker + `<div class="loading">Loading…</div>`;
-  const ms = sum.members;
+  const ms = sum.members, st = sum.settings;
+  const req = st.outside_meetings_required ? st.outside_meetings_required.value : 4;
+  const total = ms.reduce((n, m) => n + m.points, 0);
   const top = ms.length && ms[0].points > 0 ? ms[0] : null;
-  const refTop = [...ms].sort((a, b) => b.referrals - a.referrals)[0];
-  const st = sum.settings;
+  const short = ms.filter(m => m.outside_meetings < req);
+  const b = sum.board || {}, g = sum.goals || {};
+  const goalRow = (label, k) => {
+    const have = b[k] || 0, want = g[k] || 0, pct = want ? Math.min(100, Math.round(have / want * 100)) : 0;
+    return `<div class="goal"><div class="kv"><span>${label}</span><span><b>${have}</b>${want ? " of " + want : ""}</span></div>
+      ${want ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}</div>`; };
+  const d = sum.drawn;
   return picker + `
-    ${flagsCard(sum.flags, st)}
     <div class="card">
-      <h2>Member of the month</h2>
-      <p class="small muted">${sum.meetings.length} meeting${sum.meetings.length === 1 ? "" : "s"} entered.
-        ${top ? `Leading: <b>${esc(top.name)}</b> (${top.points} pts).` : ""}
-        ${refTop && refTop.referrals ? `Referral leader: <b>${esc(refTop.name)}</b> (${refTop.referrals}).` : ""}</p>
+      <h2>Member of the Month raffle</h2>
+      ${d ? `<div class="drawn">🎉 <b>${esc(d.name)}</b><div class="small">Drawn with ${d.entries} of ${d.total} entries</div></div>
+          ${slugForOwner ? `<button class="btn ghost full" data-act="cleardraw" data-slug="${esc(slugForOwner)}" style="margin-top:0.6rem">Clear this draw (mistake)</button>` : ""}`
+        : isChapter ? `<button class="btn full" data-act="draw" ${total ? "" : "disabled"}>Draw Member of the Month</button>
+          <p class="small muted" style="margin-top:0.4rem">Do this after the last meeting of the month. Each entry is one ticket; it can only be drawn once.</p>` : ""}
+      <p class="small muted" style="margin-top:0.6rem">${sum.meetings.length} meeting${sum.meetings.length === 1 ? "" : "s"} entered · ${total} entries in the hat.
+        ${top ? `Most entries: <b>${esc(top.name)}</b> (${top.points}).` : ""}</p>
       <div>${ms.map((m, i) => `<div class="lbrow ${top && m.points === top.points ? "lead" : ""}">
           <span class="rk">${i + 1}</span>
           <div class="who"><b>${esc(m.name)}</b>${m.sixty_sec_wins ? " 🏆" + (m.sixty_sec_wins > 1 ? "×" + m.sixty_sec_wins : "") : ""}
-            <div>Present ${m.present} · 1-to-1s ${m.outside_meetings} · Referrals ${m.referrals} · Visitors ${m.visitors}${m.subs ? " · " + m.subs + " sub" : ""}${m.absent ? " · " + m.absent + " absent" : ""}</div></div>
-          <span class="pts">${m.points}<small>pts</small></span></div>`).join("")}</div>
+            <div class="stats">${[`<b>${m.points} entr${m.points === 1 ? "y" : "ies"}</b>`, "Present " + m.present, "1-to-1s " + m.outside_meetings, "Referrals " + m.referrals, "Visitors " + m.visitors,
+              m.social ? "Socials " + m.social : "", m.subs ? m.subs + " sub" : "", m.absent ? m.absent + " absent" : ""].filter(Boolean).map(x => `<span>${x}</span>`).join(" · ")}</div></div></div>`).join("")}</div>
+    </div>
+    <div class="card">
+      <h2>Chapter board</h2>
+      <p class="small muted">Month to date${sum.goals ? " vs. this month's goals" : ""}.</p>
+      ${goalRow("Referrals given", "referrals")}${goalRow("Outside meetings", "outside_meetings")}
+      ${goalRow("Visitors", "visitors")}${goalRow("New members", "new_members")}
+      ${isChapter ? (S.goalsOpen ? `<form data-form="goals" style="margin-top:0.8rem">
+          <p class="small muted">Goals for ${esc(niceMonth(S.month))}</p>
+          ${[["referrals", "Referrals"], ["outside_meetings", "Outside meetings"], ["visitors", "Visitors"], ["new_members", "New members"]].map(([k, l]) =>
+            `<label class="f" for="g_${k}">${l}</label><input class="t" id="g_${k}" name="${k}" type="number" min="0" inputmode="numeric" value="${g[k] || ""}">`).join("")}
+          <div class="err" id="err"></div>
+          <button class="btn full" type="submit">Save goals</button>
+          <button class="btn ghost full" type="button" data-act="goals" style="margin-top:0.5rem">Cancel</button>
+        </form>` : `<button class="btn ghost full" data-act="goals" style="margin-top:0.6rem">${sum.goals ? "Change goals" : "Set this month's goals"}</button>`) : ""}
+    </div>
+    ${flagsCard(sum.flags, st)}
+    <div class="card">
+      <h2>Outside meetings</h2>
+      <p class="small muted">${req} required each month.</p>
+      ${short.length ? short.map(m => `<div class="flag"><span>${esc(m.name)}</span><span class="lv near">${m.outside_meetings} of ${req}</span></div>`).join("")
+        : `<p class="small" style="color:var(--present)">Everyone has ${req} or more.</p>`}
     </div>
     <div class="card">
       <h2>60-second winners</h2>
       ${sum.meetings.length ? sum.meetings.map(mt => `<div class="kv"><span>${esc(niceDate(mt.date))}</span><span>${esc(mt.winner || "—")}</span></div>`).join("") : `<p class="muted small">No meetings entered this month.</p>`}
     </div>
     <div class="card">
-      <h2>How points work</h2>
-      ${Object.entries(st).filter(([k]) => k.startsWith("pts_")).map(([, v]) => `<div class="kv"><span>${esc(v.label.replace("Points: ", "").replace(/^./, c => c.toUpperCase()))}</span><span>${v.value}</span></div>`).join("")}
+      <h2>How entries work</h2>
+      <p class="small muted">Each week, a member gets 1 entry for each of these that happened:</p>
+      <ol class="small rules">${ENTRY_RULES.map(r => `<li>${esc(r)}</li>`).join("")}</ol>
+      <p class="small muted">Referrals are tracked for the board but don't earn entries.</p>
     </div>`;
 }
-
 function flagsCard(flags, st) {
   const win = st.flag_window_months.value, ma = st.flag_unexcused.value, mx = st.flag_subs.value;
   return `<div class="card">
     <h2>Attendance flags</h2>
-    <p class="small muted">Last ${win} months. Limit: ${ma} unexcused absences or ${mx} subs.</p>
+    <p class="small muted">Last ${win} months. Notify Corporate when a member reaches ${ma} missed meetings or ${mx} subs.</p>
     ${flags.length ? flags.map(f => `<div class="flag"><span>${esc(f.name)}</span>
       <span class="lv ${f.level}">${f.unexcused} absent · ${f.subs} subs${f.level === "over" ? " — at limit" : " — 1 away"}</span></div>`).join("")
       : `<p class="small" style="color:var(--present)">No one is near the limit.</p>`}
@@ -600,6 +662,7 @@ function ownerView() {
         <h3>${esc(c.name)}</h3>
         <div class="small muted">Code: ${esc(c.slug)} · ${DAYS[c.meeting_weekday]}s · ${c.active_members} active members</div>
         <div class="small ${late ? "warn" : ""}" style="margin-top:6px">${c.last_meeting ? "Last meeting entered: " + esc(niceDate(c.last_meeting)) + (late ? ` (${days} days ago)` : "") : "No meetings entered yet"}</div>
+        ${(c.winners || []).map(w => `<div class="small" style="margin-top:4px">🎉 ${esc(niceMonth(w.month))} Member of the Month: <b>${esc(w.name)}</b></div>`).join("")}
         <div style="margin-top:8px">${c.flags.length ? c.flags.map(f => `<div class="flag"><span>${esc(f.name)}</span><span class="lv ${f.level}">${f.unexcused} absent · ${f.subs} subs</span></div>`).join("") : `<span class="small" style="color:var(--present)">No attendance flags</span>`}</div>
         <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.6rem">
           <button class="btn ghost" style="flex:1 1 8rem" data-act="ownermonth" data-slug="${esc(c.slug)}">Month details</button>
@@ -715,6 +778,17 @@ app.addEventListener("click", async ev => {
   if (act === "allpresent") { S.members.filter(m => m.active).forEach(m => { const e = entry(m.id); if (!e.status) e.status = "present"; });
     S.dirty = true; render(); return; }
   if (act === "save") return save();
+  if (act === "goals") { S.goalsOpen = !S.goalsOpen; render(); return; }
+  if (act === "draw") {
+    if (!confirm("Draw " + niceMonth(S.month) + " Member of the Month now? It can only be drawn once.")) return;
+    try { const r = await rpc("draw_member_of_month", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_month: S.month });
+      toast("Member of the Month: " + r.name); } catch (e) { toast(e.message); }
+    return loadMonth(); }
+  if (act === "cleardraw") {
+    if (!confirm("Clear this month's draw so the chapter can draw again?")) return;
+    try { await rpc("admin_clear_draw", { p_admin_pin: S.auth.pin, p_slug: b.dataset.slug, p_month: S.month }); toast("Draw cleared"); }
+    catch (e) { toast(e.message); }
+    return loadOwnerMonth(b.dataset.slug); }
   if (act === "week") { if (!confirmLeave()) return; S.date = addDays(S.date, Number(b.dataset.n)); return loadMeeting(); }
   if (act === "mon") { const d = parseISO(S.month); d.setMonth(d.getMonth() + Number(b.dataset.n)); S.month = iso(d);
     return b.dataset.slug ? loadOwnerMonth(b.dataset.slug) : loadMonth(); }
@@ -791,6 +865,11 @@ app.addEventListener("submit", async ev => {
     } else if (f.dataset.form === "owneraddmember") {
       await rpc("admin_add_member", { p_admin_pin: S.auth.pin, p_slug: S.ownerMembers.slug, p_name: fd.get("name"), p_company: fd.get("company") });
       toast(fd.get("name") + " added"); await loadOwnerMembers(S.ownerMembers.slug); return;
+    } else if (f.dataset.form === "goals") {
+      const n = k => Math.max(0, parseInt(fd.get(k), 10) || 0);
+      await rpc("set_goals", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_month: S.month, p_referrals: n("referrals"),
+        p_new_members: n("new_members"), p_outside_meetings: n("outside_meetings"), p_visitors: n("visitors") });
+      S.goalsOpen = false; toast("Goals saved"); await loadMonth();
     } else if (f.dataset.form === "chapter") {
       const day = fd.get("day");
       const code = String(fd.get("slug") || "").toLowerCase().replace(/[^a-z0-9-]/g, "");
