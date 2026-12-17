@@ -134,7 +134,11 @@
   .loading { text-align: center; padding: 2.5rem 0; color: var(--muted); }
   .chapter-card h3 { margin: 0; font-size: 1.05rem; }
   .warn { color: var(--absent); font-weight: 600; }
-  .btn.ghost.warn { color: var(--absent); }
+  .btn.ghost.warn { color: var(--absent); border-color: var(--absent); }
+  .btn.danger { background: var(--absent); border-color: var(--absent); color: #fff; }
+  .danger-box { margin-top: 0.9rem; padding: 0.8rem; border: 2px solid var(--absent); border-radius: 0.8rem; background: var(--absent-bg); }
+  .danger-box p { margin: 0 0 0.4rem; }
+  .move-box { flex-basis: 100%; margin-top: 0.4rem; padding: 0.7rem; border: 1px solid var(--line); border-radius: 0.7rem; }
 </style>
 </head>
 <body>
@@ -210,7 +214,7 @@ const Demo = (() => {
   function month(c, monthDate) {
     const pre = monthDate.slice(0, 7);
     const mts = Object.entries(db.meetings[c.slug] || {}).filter(([d]) => d.startsWith(pre)).sort();
-    const members = c.members.filter(m => m.active).map(m => {
+    const members = c.members.filter(m => m.active || mts.some(([, mt]) => mt.entries[m.id])).map(m => {
       const r = { id: m.id, name: m.name, company: m.company, present: 0, subs: 0, excused: 0, absent: 0, sixty_sec_wins: 0, points: 0 };
       for (const a of ACTS) r[a.key] = 0;
       for (const [, mt] of mts) {
@@ -301,6 +305,16 @@ const Demo = (() => {
       if (!p_new_pin || p_new_pin.trim().length < 4) return { error: "The Visitor Host PIN needs at least 4 digits." };
       if (!c || c.pin === p_new_pin.trim()) return { error: "Use a PIN that is different from the VP PIN." }; c.host_pin = p_new_pin.trim(); persist(); return { ok: true }; },
     chapter_leaderboard({ p_slug, p_pin, p_month }) { if (!ch(p_slug, p_pin)) return bad; return fns.admin_leaderboard({ p_admin_pin: db.owner, p_month }); },
+    admin_delete_chapter({ p_admin_pin, p_slug, p_confirm_name }) { if (p_admin_pin !== db.owner) return badOwner;
+      const c = db.chapters.find(x => x.slug === p_slug); if (!c) return { error: "No chapter with that code." };
+      if ((p_confirm_name || "").trim().toLowerCase() !== c.name.toLowerCase()) return { error: "The name you typed doesn't match \"" + c.name + "\". Nothing was deleted." };
+      db.chapters = db.chapters.filter(x => x !== c); delete db.meetings[c.slug]; persist(); return { ok: true, deleted: c.name }; },
+    admin_move_member({ p_admin_pin, p_member, p_to_slug }) { if (p_admin_pin !== db.owner) return badOwner;
+      const from = db.chapters.find(c => c.members.some(m => m.id === p_member)); const to = db.chapters.find(c => c.slug === p_to_slug);
+      if (!from || !to) return { error: "Pick a chapter to move them to." }; if (from === to) return { error: "They are already in " + to.name + "." };
+      const m = from.members.find(x => x.id === p_member);
+      if (to.members.some(x => x.active && x.name.toLowerCase() === m.name.toLowerCase())) return { error: m.name + " is already an active member of " + to.name + "." };
+      const id = uid(); to.members.push({ id, name: m.name, company: m.company, active: true, moved_from: m.id }); m.active = false; persist(); return { ok: true, id, to: to.name }; },
     admin_clear_draw({ p_admin_pin, p_slug, p_month }) { if (p_admin_pin !== db.owner) return badOwner;
       if (db.winners) delete db.winners[p_slug + p_month.slice(0, 7)]; persist(); return { ok: true }; },
     add_member({ p_slug, p_pin, p_name, p_company }) { const c = ch(p_slug, p_pin); if (!c) return bad;
@@ -671,7 +685,16 @@ function memberRows(list, corp) {
       <div class="nm"><b>${esc(m.name)}</b><div class="small muted">${esc(m.company || "No company entered")}</div></div>
       <button class="btn ghost" data-act="edit" data-id="${m.id}">Edit</button>
       <button class="btn ghost" data-act="${corp ? "oactive" : "active"}" data-id="${m.id}">${m.active ? "Make inactive" : "Reactivate"}</button>
+      ${corp && m.active ? `<button class="btn ghost" data-act="move" data-id="${m.id}">Move</button>` : ""}
       ${corp ? `<button class="btn ghost warn" data-act="odelete" data-id="${m.id}">Delete</button>` : ""}
+      ${corp && S.moving === m.id ? `<div class="move-box">
+        <label class="f" for="moveto" style="margin-top:0">Move ${esc(m.name)} to</label>
+        <select class="t" id="moveto"><option value="">Pick a chapter</option>${(S.owner.chapters || []).filter(c => c.slug !== S.ownerMembers.slug)
+          .map(c => `<option value="${esc(c.slug)}">${esc(c.name)}</option>`).join("")}</select>
+        <p class="small muted" style="margin:0.4rem 0">Their past attendance and slips stay with this chapter. They join the new chapter's roster starting now.</p>
+        <button class="btn full" data-act="movedo" data-id="${m.id}">Move member</button>
+        <button class="btn ghost full" data-act="movecancel" style="margin-top:0.5rem">Cancel</button>
+      </div>` : ""}
     </div>`).join("");
 }
 
@@ -750,6 +773,14 @@ function chapterForm(o) {
         <div class="err" id="err"></div>
         <button class="btn full" type="submit">${ed ? "Save changes" : "Add chapter"}</button>
       </form>
+      ${ed ? (S.delChapter === ed.slug ? `<div class="danger-box">
+          <p><b>Delete ${esc(ed.name)} and all its members, meetings, attendance and visitors? This can't be undone.</b></p>
+          <label class="f" for="delname">Type <b>${esc(ed.name)}</b> to confirm</label>
+          <input class="t" id="delname" autocomplete="off" autocapitalize="off">
+          <div class="err" id="delerr"></div>
+          <button class="btn full danger" data-act="delchapterdo" data-slug="${esc(ed.slug)}">Delete chapter forever</button>
+          <button class="btn ghost full" data-act="delchaptercancel" style="margin-top:0.5rem">Cancel</button>
+        </div>` : `<button class="btn ghost warn full" data-act="delchapter" data-slug="${esc(ed.slug)}" style="margin-top:0.9rem">Delete chapter</button>`) : ""}
     </div>`;
 }
 
@@ -1112,6 +1143,24 @@ app.addEventListener("click", async ev => {
     try { await rpc("admin_update_member", { p_admin_pin: S.auth.pin, p_member: id, p_name: null, p_company: null, p_active: !m.active });
       toast(m.active ? m.name + " made inactive" : m.name + " reactivated"); } catch (e) { toast(e.message); }
     return loadOwnerMembers(S.ownerMembers.slug); }
+  if (act === "move") { S.moving = id; render(); return; }
+  if (act === "movecancel") { S.moving = null; render(); return; }
+  if (act === "movedo") { const sel = document.getElementById("moveto"); const to = sel && sel.value; const m = S.ownerMembers.members.find(x => x.id === id);
+    if (!to) { toast("Pick a chapter first"); return; }
+    const toName = S.owner.chapters.find(c => c.slug === to).name;
+    if (!confirm("Move " + m.name + " to " + toName + "? Their past attendance stays with this chapter.")) return;
+    try { await rpc("admin_move_member", { p_admin_pin: S.auth.pin, p_member: id, p_to_slug: to }); toast(m.name + " moved to " + toName); S.moving = null; }
+    catch (e) { toast(e.message); return; }
+    return loadOwnerMembers(S.ownerMembers.slug); }
+  if (act === "delchapter") { S.delChapter = b.dataset.slug; render(); const f = document.getElementById("delname"); if (f) f.focus(); return; }
+  if (act === "delchaptercancel") { S.delChapter = null; render(); return; }
+  if (act === "delchapterdo") { const typed = (document.getElementById("delname") || {}).value || ""; const er = document.getElementById("delerr");
+    const c = S.owner.chapters.find(x => x.slug === b.dataset.slug);
+    if (typed.trim().toLowerCase() !== c.name.trim().toLowerCase()) { if (er) er.textContent = "Type " + c.name + " exactly to confirm."; return; }
+    b.disabled = true;
+    try { await rpc("admin_delete_chapter", { p_admin_pin: S.auth.pin, p_slug: c.slug, p_confirm_name: typed }); toast(c.name + " deleted"); S.delChapter = null; S.chapterPick = null; await loadOwner(); }
+    catch (e) { if (er) er.textContent = e.message; b.disabled = false; }
+    return; }
   if (act === "odelete") { const m = S.ownerMembers.members.find(x => x.id === id);
     if (!confirm("Delete " + m.name + " and all of their attendance history? This can't be undone. To keep their history, use Make inactive instead.")) return;
     try { await rpc("admin_delete_member", { p_admin_pin: S.auth.pin, p_member: id }); toast(m.name + " deleted"); } catch (e) { toast(e.message); }
@@ -1126,7 +1175,7 @@ app.addEventListener("change", async ev => {
     const old = S.members.find(m => m.name === x.subbing_for);
     if (old) { const e = entry(old.id); if (e.status === "sub" && e.sub_name === (x.name || "")) { e.status = null; e.sub_name = ""; } }
     x.subbing_for = t.value || null; linkSub(x); S.dirty = true; render(); return; }
-  if (t.dataset.act === "chapterpick") { S.chapterPick = t.value || null; render(); return; }
+  if (t.dataset.act === "chapterpick") { S.chapterPick = t.value || null; S.delChapter = null; render(); return; }
   if (t.dataset.act === "winner") { S.winner = t.value || null; S.dirty = true; render(); }
   if (t.dataset.act === "pickdate" && t.value) {
     if (t.value > iso(new Date())) { t.value = S.date; return; }
