@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#16233a">
+<meta name="theme-color" content="#ffffff">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700;800&display=swap">
 <title>TNT Attendance</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -11,7 +13,7 @@
   /* All sizes in rem/em so the layout grows with the phone's font-size setting. */
   :root {
     --bg: #f4f5f7; --card: #ffffff; --ink: #16233a; --muted: #5b6475; --line: #e3e6eb;
-    --brand: #16233a; --accent: #e8702a; --accent-ink: #ffffff;
+    --brand: #3a67b1; --accent: #3a67b1; --accent-ink: #ffffff; --link: #1e73be;
     --present: #1f8a4c; --sub: #2f6fd6; --excused: #8a6d1f; --absent: #c2362f;
     --present-bg: #e6f4ec; --sub-bg: #e7effc; --excused-bg: #f6f0dc; --absent-bg: #fbe8e7;
     --radius: 0.9rem;
@@ -19,38 +21,39 @@
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #0f1522; --card: #182133; --ink: #eef1f6; --muted: #a3adbd; --line: #2b3750;
-      --brand: #0b1220; --present-bg: #163526; --sub-bg: #172a4a; --excused-bg: #3a3218; --absent-bg: #43201e;
+      --accent: #6f97db; --link: #8db4f0; --present-bg: #163526; --sub-bg: #172a4a; --excused-bg: #3a3218; --absent-bg: #43201e;
       --present: #4fc184; --sub: #79a6f2; --excused: #d8b85a; --absent: #f07a72;
     }
   }
   * { box-sizing: border-box; min-width: 0; }
   html { font-size: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html, body { margin: 0; background: var(--bg); color: var(--ink);
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.35; overflow-wrap: break-word; }
+    font-family: "Open Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.35; overflow-wrap: break-word; }
   body { font-size: 1rem; }
   button, input, select { font: inherit; color: inherit; }
   button { cursor: pointer; }
   .wrap { max-width: 40rem; margin: 0 auto; padding: 0 min(1rem, 4vw) 9rem; }
-  header.top { background: var(--brand); color: #fff; padding: 0.8rem min(1rem, 4vw) 0; position: sticky; top: 0; z-index: 5; }
+  header.top { background: #fff; color: #222; padding: 0.6rem min(1rem, 4vw) 0; position: sticky; top: 0; z-index: 5; border-bottom: 1px solid #e3e6eb; box-shadow: 0 1px 6px rgba(0,0,0,.06); }
+  header.top .logo { height: min(2.9rem, 15vw); width: auto; flex: 0 0 auto; display: block; }
   header.top .row1 { max-width: 40rem; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
-  header.top h1 { font-size: 1.1rem; margin: 0; flex: 1 1 8rem; font-weight: 650; }
-  header.top .out { background: transparent; border: 1px solid rgba(255,255,255,.35); color: #fff; border-radius: 999px; padding: 0.25em 0.8em; font-size: 0.85rem; }
+  header.top h1 { font-size: min(1.25rem, 6.5vw); margin: 0; flex: 1 1 auto; min-width: min-content; overflow-wrap: normal; font-weight: 800; color: #3a67b1; }
+  header.top .out { background: #fff; border: 2px solid #3a67b1; color: #3a67b1; border-radius: 999px; padding: 0.3em 0.9em; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; }
   nav.tabs { max-width: 40rem; margin: 0.5rem auto 0; display: flex; }
-  nav.tabs button { flex: 1 1 0; background: none; border: 0; color: rgba(255,255,255,.75); padding: 0.6em 0.1em 0.7em; font-weight: 600; font-size: min(0.9rem, 4.6vw); white-space: nowrap; border-bottom: 3px solid transparent; }
-  nav.tabs button.on { color: #fff; border-bottom-color: var(--accent); }
+  nav.tabs button { flex: 1 1 0; background: none; border: 0; color: #222; padding: 0.6em 0.1em 0.7em; font-weight: 700; font-size: min(0.85rem, 4.2vw); white-space: nowrap; border-bottom: 3px solid transparent; text-transform: uppercase; letter-spacing: 0.02em; }
+  nav.tabs button.on { color: #1e73be; border-bottom-color: #3a67b1; }
   .demo { background: #fff3cd; color: #5c4400; text-align: center; font-size: 0.85rem; padding: 0.4em 0.75em; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: min(1rem, 4vw); margin-top: 0.9rem; }
   .muted { color: var(--muted); }
   .small { font-size: 0.85rem; }
-  h2 { font-size: 1.2rem; margin: 0 0 0.25rem; }
+  h2 { font-size: 1.2rem; margin: 0 0 0.25rem; font-weight: 800; color: var(--accent); }
   label.f { display: block; font-size: 0.9rem; font-weight: 600; margin: 0.9rem 0 0.4rem; }
   input.t, select.t { width: 100%; border: 1px solid var(--line); background: var(--card); border-radius: 0.6rem; padding: 0.7em; font-size: 1rem; }
-  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4em; border: 0; border-radius: 0.75rem; padding: 0.8em 1.1em; font-weight: 650; background: var(--accent); color: var(--accent-ink); text-align: center; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4em; border: 2px solid var(--accent); border-radius: 1.6em; padding: 0.75em 1.2em; font-weight: 700; background: var(--accent); color: var(--accent-ink); text-align: center; }
   .btn.full { width: 100%; }
-  .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  .btn.ghost { background: var(--card); color: var(--accent); border: 2px solid var(--accent); }
   .btn:disabled { opacity: .45; cursor: default; }
   .err { color: var(--absent); font-size: 0.9rem; margin-top: 0.6rem; min-height: 1em; }
-  .linkbtn { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 0.5em 0; text-align: left; }
+  .linkbtn { background: none; border: 0; color: var(--link); font-weight: 600; padding: 0.5em 0; text-align: left; }
 
   .datebar { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.9rem; }
   .datebar .arrow { flex: 0 0 auto; width: 2.75rem; height: 2.75rem; border-radius: 0.75rem; border: 1px solid var(--line); background: var(--card); font-size: 1.25rem; }
@@ -369,11 +372,12 @@ let S = {
 window.addEventListener("beforeunload", e => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
 
 /* ---------- Rendering ---------- */
+const TNT_LOGO = "https://totalnetworkingteam.com/wp-content/uploads/2024/11/TNT-logo-blue.svg";
 function shell(title, inner, opts = {}) {
   const tabs = opts.tabs ? `<nav class="tabs">${opts.tabs.map(([v, l]) =>
     `<button data-go="${v}" class="${S.view === v ? "on" : ""}">${l}</button>`).join("")}</nav>` : "";
   return `${DEMO ? `<div class="demo">Demo mode: data stays on this phone only</div>` : ""}
-    <header class="top"><div class="row1"><h1>${esc(title)}</h1>${opts.out ? `<button class="out" data-act="logout">Sign out</button>` : ""}</div>${tabs}</header>
+    <header class="top"><div class="row1"><img class="logo" src="${TNT_LOGO}" alt="TNT" onerror="this.outerHTML='<b style=&quot;color:#3a67b1;font-size:1.4rem;font-weight:800&quot;>TNT</b>'"><h1>${esc(String(title).replace(/^TNT\s+/i, ""))}</h1>${opts.out ? `<button class="out" data-act="logout">Sign out</button>` : ""}</div>${tabs}</header>
     <main class="wrap">${inner}</main>`;
 }
 const chapterTabs = [["meeting", "Meeting"], ["month", "Month"], ["roster", "Roster"]];

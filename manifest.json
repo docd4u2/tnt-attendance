@@ -3,7 +3,7 @@
   "short_name": "TNT",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#16233a",
-  "theme_color": "#16233a",
+  "background_color": "#ffffff",
+  "theme_color": "#3a67b1",
   "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }
