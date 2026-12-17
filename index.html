@@ -113,6 +113,13 @@
   .drawn { background: var(--present-bg); border-radius: 0.6rem; padding: 0.8rem; text-align: center; font-size: 1.15rem; }
   .rules { padding-left: 1.4rem; margin: 0.4rem 0; }
   .rules li { margin: 0.2rem 0; }
+  .vrow { padding: 0.5rem 0; border-top: 1px solid var(--line); overflow-wrap: break-word; }
+  .vrow:first-of-type { border-top: 0; }
+  .yn { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.4rem; }
+  .yn button { min-height: 2.75rem; border-radius: 0.6rem; border: 1px solid var(--line); background: var(--card); font: inherit; font-weight: 650; color: inherit; }
+  .yn button.on { background: var(--present); border-color: var(--present); color: #fff; }
+  .visitor { border-top: 1px solid var(--line); margin-top: 0.9rem; padding-top: 0.6rem; }
+  .vhead { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
   .lbrow .pts small { display: block; font-size: 0.7rem; font-weight: 500; color: var(--muted); }
   .flag { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 0.6rem; padding: 0.5rem 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
   .flag:first-of-type { border-top: 0; }
@@ -227,6 +234,8 @@ const Demo = (() => {
       goals: (db.goals || {})[c.slug + pre] || null, drawn: w || null,
       meetings: mts.map(([d, mt]) => ({ date: d, winner: (c.members.find(m => m.id === mt.winner) || {}).name || null })) };
   }
+  const mVis = (c, m) => Object.entries(db.meetings[c.slug] || {}).filter(([d]) => d.startsWith(m.slice(0, 7))).sort()
+    .flatMap(([d, mt]) => (mt.visitors || []).map(v => ({ ...v, date: d })));
   const fns = {
     login({ p_slug, p_pin }) { const c = ch(p_slug, p_pin); if (!c) return bad;
       return { chapter: { slug: c.slug, name: c.name, meeting_weekday: c.meeting_weekday },
@@ -237,7 +246,7 @@ const Demo = (() => {
       return { exists: true, winner: mt.winner, entries: Object.values(mt.entries) }; },
     save_meeting({ p_slug, p_pin, p_date, p_winner, p_entries }) { const c = ch(p_slug, p_pin); if (!c) return bad;
       db.meetings[c.slug] = db.meetings[c.slug] || {};
-      db.meetings[c.slug][p_date] = { winner: p_winner, entries: Object.fromEntries(p_entries.map(e => [e.member_id, e])) };
+      db.meetings[c.slug][p_date] = { winner: p_winner, entries: Object.fromEntries(p_entries.map(e => [e.member_id, e])), visitors: ((db.meetings[c.slug] || {})[p_date] || {}).visitors || [] };
       persist(); return { ok: true, saved: p_entries.length }; },
     month_summary({ p_slug, p_pin, p_month }) { const c = ch(p_slug, p_pin); if (!c) return bad; return month(c, p_month); },
     set_goals({ p_slug, p_pin, p_month, p_referrals, p_new_members, p_outside_meetings, p_visitors }) { const c = ch(p_slug, p_pin); if (!c) return bad;
@@ -252,6 +261,17 @@ const Demo = (() => {
       for (const m of ms) { pick -= m.points; if (pick <= 0) {
         db.winners[k] = { name: m.name, entries: m.points, total, drawn_at: new Date().toISOString() }; persist();
         return { ok: true, name: m.name, entries: m.points, total }; } } },
+    save_visitors({ p_slug, p_pin, p_date, p_visitors }) { const c = ch(p_slug, p_pin); if (!c) return bad;
+      const mt = (db.meetings[c.slug] || {})[p_date]; if (!mt) return { error: "Save the meeting first." };
+      mt.visitors = p_visitors.filter(v => (v.name || "").trim()).map(v => ({ name: v.name.trim(), business: v.business || null, category: v.category || null, phone: v.phone || null, email: v.email || null }));
+      persist(); return { ok: true }; },
+    get_visitors({ p_slug, p_pin, p_date }) { const c = ch(p_slug, p_pin); if (!c) return bad;
+      return { visitors: ((db.meetings[c.slug] || {})[p_date] || {}).visitors || [] }; },
+    month_visitors({ p_slug, p_pin, p_month }) { const c = ch(p_slug, p_pin); if (!c) return bad; return { visitors: mVis(c, p_month) }; },
+    admin_month_visitors({ p_admin_pin, p_slug, p_month }) { if (p_admin_pin !== db.owner) return badOwner;
+      return { visitors: mVis(db.chapters.find(x => x.slug === p_slug), p_month) }; },
+    admin_all_visitors({ p_admin_pin }) { if (p_admin_pin !== db.owner) return badOwner;
+      return { visitors: db.chapters.flatMap(c => Object.entries(db.meetings[c.slug] || {}).flatMap(([d, mt]) => (mt.visitors || []).map(v => ({ ...v, date: d, chapter: c.name })))).sort((a, b) => b.date.localeCompare(a.date)) }; },
     admin_clear_draw({ p_admin_pin, p_slug, p_month }) { if (p_admin_pin !== db.owner) return badOwner;
       if (db.winners) delete db.winners[p_slug + p_month.slice(0, 7)]; persist(); return { ok: true }; },
     add_member({ p_slug, p_pin, p_name, p_company }) { const c = ch(p_slug, p_pin); if (!c) return bad;
@@ -428,7 +448,26 @@ function meetingView() {
       <label class="f" for="winner" style="margin-top:0">🏆 60-second winner</label>
       <select class="t" id="winner" data-act="winner"><option value="">Not announced</option>${winnerOpts}</select>
     </div>
+    ${visitorsCard()}
     <p class="small muted" style="text-align:center">Tap a name to enter slip numbers. Report activity at the meeting where it's turned in.</p>`;
+}
+
+const VFIELDS = [["name", "Name", "text", "name"], ["business", "Business", "text", "organization"], ["category", "Business category", "text", "off"],
+  ["phone", "Phone", "tel", "tel"], ["email", "Email", "email", "email"]];
+function visitorsCard() {
+  const v = S.visitors || [];
+  return `<div class="card">
+    <div class="f" style="margin-top:0">👋 Visitors?</div>
+    <div class="yn" role="group" aria-label="Visitors at this meeting">
+      <button class="${S.hadVisitors ? "on" : ""}" data-act="visyes" aria-pressed="${!!S.hadVisitors}">Yes</button>
+      <button class="${S.hadVisitors ? "" : "on"}" data-act="visno" aria-pressed="${!S.hadVisitors}">No</button>
+    </div>
+    ${S.hadVisitors ? v.map((x, i) => `<div class="visitor">
+        <div class="vhead"><b>Visitor ${i + 1}</b><button class="linkbtn small" data-act="visdel" data-i="${i}">Remove</button></div>
+        ${VFIELDS.map(([k, l, t, ac]) => `<label class="f" for="v${i}_${k}">${l}</label>
+          <input class="t" id="v${i}_${k}" type="${t}" autocomplete="${ac}" data-act="visfield" data-i="${i}" data-k="${k}" value="${esc(x[k] || "")}">`).join("")}
+      </div>`).join("") + `<button class="btn ghost full" data-act="visadd" style="margin-top:0.7rem">+ Add another visitor</button>` : ""}
+  </div>`;
 }
 
 function memberRow(m) {
@@ -524,6 +563,15 @@ function monthView(sum, isChapter, slugForOwner) {
       ${sum.meetings.length ? sum.meetings.map(mt => `<div class="kv"><span>${esc(niceDate(mt.date))}</span><span>${esc(mt.winner || "—")}</span></div>`).join("") : `<p class="muted small">No meetings entered this month.</p>`}
     </div>
     <div class="card">
+      <h2>Visitors this month</h2>
+      ${(sum.visitorList || []).length ? sum.visitorList.map(v => `<div class="vrow"><b>${esc(v.name)}</b>${v.business ? " · " + esc(v.business) : ""}
+          <div class="small muted">${esc(niceDate(v.date))}${v.category ? " · " + esc(v.category) : ""}</div>
+          ${v.phone ? `<div class="small"><a href="tel:${esc(v.phone.replace(/[^0-9+]/g, ""))}">${esc(v.phone)}</a></div>` : ""}
+          ${v.email ? `<div class="small"><a href="mailto:${esc(v.email)}">${esc(v.email)}</a></div>` : ""}</div>`).join("")
+        + `<button class="btn ghost full" data-act="exportvisitors" style="margin-top:0.7rem">Export visitors</button>`
+        : `<p class="muted small">No visitors entered this month.</p>`}
+    </div>
+    <div class="card">
       <h2>How entries work</h2>
       <p class="small muted">Each week, a member gets 1 entry for each of these that happened:</p>
       <ol class="small rules">${ENTRY_RULES.map(r => `<li>${esc(r)}</li>`).join("")}</ol>
@@ -568,6 +616,8 @@ function downloadCSV(filename, rows) {
 const CSV_HEAD = ["Chapter", "Meets", "Name", "Company", "Status"];
 const csvRows = (chapter, members) => members.map(m => [chapter.name, DAYS[chapter.meeting_weekday] + "s", m.name, m.company || "", m.active ? "Active" : "Inactive"]);
 const fileDate = () => iso(new Date());
+const VCSV_HEAD = ["Chapter", "Meeting date", "Name", "Business", "Category", "Phone", "Email"];
+const vcsv = v => [v.chapter || "", v.date, v.name, v.business || "", v.category || "", v.phone || "", v.email || ""];
 
 function rosterView() {
   return `<div class="card">
@@ -677,6 +727,7 @@ function ownerView() {
       <h2>Export</h2>
       <p class="small muted">Download every chapter's members in one spreadsheet file, for a master list or the webmaster.</p>
       <button class="btn ghost full" data-act="exportall">Export all chapters and members</button>
+      <button class="btn ghost full" data-act="exportallvisitors" style="margin-top:0.5rem">Export all visitors</button>
     </div>
     ${chapterForm(o)}`;
 }
@@ -699,13 +750,16 @@ async function loadMeeting() {
     const r = await rpc("get_meeting", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date });
     S.entries = {}; r.entries.forEach(e => { S.entries[e.member_id] = { ...blankEntry(e.member_id), ...e, sub_name: e.sub_name || "" }; });
     S.winner = r.winner || null; S.dirty = false; S.open = new Set();
+    const vr = await rpc("get_visitors", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date });
+    S.visitors = vr.visitors.map(x => ({ ...x })); S.hadVisitors = S.visitors.length > 0;
   } catch (e) { toast(e.message); }
   S.loading = false; render();
 }
 
 async function loadMonth() {
   S.summary = null; render();
-  try { S.summary = await rpc("month_summary", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_month: S.month }); }
+  try { const r = await rpc("month_summary", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_month: S.month });
+    r.visitorList = (await rpc("month_visitors", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_month: S.month })).visitors; S.summary = r; }
   catch (e) { toast(e.message); }
   render();
 }
@@ -725,7 +779,8 @@ async function loadOwnerMembers(slug) {
 
 async function loadOwnerMonth(slug) {
   S.ownerSummary = { slug, data: null }; render();
-  try { S.ownerSummary.data = await rpc("admin_month_summary", { p_admin_pin: S.auth.pin, p_slug: slug, p_month: S.month }); }
+  try { const r = await rpc("admin_month_summary", { p_admin_pin: S.auth.pin, p_slug: slug, p_month: S.month });
+    r.visitorList = (await rpc("admin_month_visitors", { p_admin_pin: S.auth.pin, p_slug: slug, p_month: S.month })).visitors; S.ownerSummary.data = r; }
   catch (e) { toast(e.message); }
   render();
 }
@@ -737,9 +792,13 @@ async function save() {
     const names = withActsNoStatus.map(e => S.members.find(m => m.id === e.member_id).name).join(", ");
     toast("Mark attendance for " + names + " first"); return;
   }
+  if (S.hadVisitors && (S.visitors || []).some(x => !(x.name || "").trim() && VFIELDS.some(([k]) => (x[k] || "").trim()))) {
+    toast("Enter a name for each visitor (or tap Remove)"); return; }
   S.saving = true; render();
   try {
     await rpc("save_meeting", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date, p_winner: S.winner, p_entries: entries });
+    await rpc("save_visitors", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date,
+      p_visitors: S.hadVisitors ? (S.visitors || []).filter(x => (x.name || "").trim()) : [] });
     S.dirty = false; toast("Meeting saved");
   } catch (e) { toast(e.message); }
   S.saving = false; render();
@@ -786,6 +845,19 @@ app.addEventListener("click", async ev => {
   if (act === "allpresent") { S.members.filter(m => m.active).forEach(m => { const e = entry(m.id); if (!e.status) e.status = "present"; });
     S.dirty = true; render(); return; }
   if (act === "save") return save();
+  if (act === "visyes") { S.hadVisitors = true; if (!(S.visitors || []).length) S.visitors = [{}]; S.dirty = true; render();
+    const f = document.getElementById("v0_name"); if (f && !f.value) f.focus(); return; }
+  if (act === "visno") { if ((S.visitors || []).some(x => (x.name || "").trim()) && !confirm("Remove the visitors you entered?")) return;
+    S.hadVisitors = false; S.visitors = []; S.dirty = true; render(); return; }
+  if (act === "visadd") { S.visitors.push({}); S.dirty = true; render(); const f = document.getElementById("v" + (S.visitors.length - 1) + "_name"); if (f) f.focus(); return; }
+  if (act === "visdel") { S.visitors.splice(Number(b.dataset.i), 1); if (!S.visitors.length) S.hadVisitors = false; S.dirty = true; render(); return; }
+  if (act === "exportvisitors") { const sum = S.ownerSummary ? S.ownerSummary.data : S.summary; const name = S.ownerSummary ? S.owner.chapters.find(c => c.slug === S.ownerSummary.slug).name : S.chapter.name;
+    downloadCSV("tnt-visitors-" + name.replace(/\W+/g, "-").toLowerCase() + "-" + S.month.slice(0, 7) + ".csv",
+      [VCSV_HEAD.slice(1), ...(sum.visitorList || []).map(v => vcsv(v).slice(1))]); toast("Export downloaded"); return; }
+  if (act === "exportallvisitors") { b.disabled = true;
+    try { const r = await rpc("admin_all_visitors", { p_admin_pin: S.auth.pin });
+      downloadCSV("tnt-all-visitors-" + fileDate() + ".csv", [VCSV_HEAD, ...r.visitors.map(vcsv)]); toast("Export downloaded"); } catch (e) { toast(e.message); }
+    b.disabled = false; return; }
   if (act === "goals") { S.goalsOpen = !S.goalsOpen; render(); return; }
   if (act === "draw") {
     if (!confirm("Draw " + niceMonth(S.month) + " Member of the Month now? It can only be drawn once.")) return;
@@ -842,6 +914,8 @@ app.addEventListener("change", async ev => {
 
 app.addEventListener("input", ev => {
   const t = ev.target;
+  if (t.dataset.act === "visfield") { S.visitors[Number(t.dataset.i)][t.dataset.k] = t.value; S.dirty = true;
+    const bar = document.querySelector(".savebar"); if (bar) bar.outerHTML = saveBar(); }
   if (t.dataset.act === "subname") { entry(t.dataset.id).sub_name = t.value; S.dirty = true;
     const bar = document.querySelector(".savebar"); if (bar) bar.outerHTML = saveBar(); }
 });
