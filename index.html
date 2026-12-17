@@ -279,6 +279,8 @@ const Demo = (() => {
           present: es.filter(e => e.status === "present").length, subs: es.filter(e => e.status === "sub").length, marked: es.length,
           referrals: sum("referrals"), outside_meetings: sum("outside_meetings"), member_visitors: sum("visitors"),
           prospects: mts.flatMap(([, mt]) => mt.visitors || []).filter(v => !v.tnt_member).length, new_members: 0,
+          cousin_slips: sum("cross_networked") + sum("subbed_other"),
+          cousin_logged: db.chapters.filter(o => o !== c).flatMap(o => Object.entries(db.meetings[o.slug] || {}).filter(([dd]) => dd.startsWith(pre)).flatMap(([, mt]) => mt.visitors || [])).filter(v => v.tnt_member && v.member_chapter === c.name).length,
           winner: ((db.winners || {})[c.slug + pre] || {}).name || null }; }) }; },
     admin_clear_draw({ p_admin_pin, p_slug, p_month }) { if (p_admin_pin !== db.owner) return badOwner;
       if (db.winners) delete db.winners[p_slug + p_month.slice(0, 7)]; persist(); return { ok: true }; },
@@ -811,15 +813,17 @@ async function loadBoard() {
 }
 /* Chapter competition: rank active chapters in each category; 1st place gets as many points as there are chapters competing. */
 const BOARD_CATS = [
-  { key: "refPM", label: "Referrals per member", short: "Ref / mbr", fmt: v => v.toFixed(1) },
+  { key: "refPM", label: "Referrals per member", short: "Referrals", fmt: v => v.toFixed(1) },
   { key: "visitors", label: "Visitors", short: "Visitors", fmt: v => String(v) },
-  { key: "omPM", label: "Outside meetings per member", short: "1-to-1 / mbr", fmt: v => v.toFixed(1) },
+  { key: "omPM", label: "Outside meetings per member", short: "1-to-1s", fmt: v => v.toFixed(1) },
+  { key: "cousinPM", label: "Cousin visits per member (members visiting or subbing at other chapters)", short: "Cousins", fmt: v => v.toFixed(1) },
   { key: "att", label: "Attendance (subs count)", short: "Attend", fmt: v => Math.round(v * 100) + "%" }
 ];
 function scoreBoard(r) {
   const rows = r.chapters.map(c => ({ ...c, active: c.meetings > 0 && c.members > 0,
     refPM: c.members ? c.referrals / c.members : 0, omPM: c.members ? c.outside_meetings / c.members : 0,
-    visitors: Math.max(c.prospects, c.member_visitors), att: c.marked ? (c.present + c.subs) / c.marked : 0, points: 0, catPts: {} }));
+    visitors: Math.max(c.prospects, c.member_visitors),
+    cousins: Math.max(c.cousin_logged || 0, c.cousin_slips || 0), cousinPM: c.members ? Math.max(c.cousin_logged || 0, c.cousin_slips || 0) / c.members : 0, att: c.marked ? (c.present + c.subs) / c.marked : 0, points: 0, catPts: {} }));
   const act = rows.filter(x => x.active), n = act.length;
   for (const cat of BOARD_CATS) {
     const sorted = [...act].sort((a, b) => b[cat.key] - a[cat.key]);
@@ -852,7 +856,7 @@ function leaderboardView() {
       <h2>How chapters score</h2>
       <p class="small muted">Chapters are ranked in each category. With ${d.ranked.length || "all"} chapters competing, 1st place in a category earns ${d.ranked.length || "that many"} points, 2nd one less, and so on. Most points wins the month. Ties share points.</p>
       <ol class="small rules">${BOARD_CATS.map(c => `<li>${c.label}</li>`).join("")}</ol>
-      <p class="small muted">Per-member numbers keep it fair between big and small chapters. Visitors counts the visitors logged, or the visitors on members' slips if that's higher. Only chapters that entered at least one meeting that month are ranked.</p>
+      <p class="small muted">Per-member numbers keep it fair between big and small chapters. Visitors counts the visitors logged, or the visitors on members' slips if that's higher. Cousin visits count when another chapter logs one of your members as a visitor, or from your members' slips, whichever is higher. Only chapters that entered at least one meeting that month are ranked.</p>
     </div>`;
 }
 async function downloadBoardImage() {
@@ -883,16 +887,16 @@ async function downloadBoardImage() {
     txt(fit(ordinal(x.place) + "  " + short(x.name), F(800, 38), half - 50), px + 28, y + 58, F(800, 38), medal[k][1]);
     txt(x.points + " points", px + 28, y + 98, F(600, 28), medal[k][1]); });
   if (r[1]) y += 150;
-  const cols = [60, 390, 530, 680, 830, W - 60];
+  const cols = [60, 340, 465, 590, 715, 840, W - 60];
   rr(40, y, W - 80, 64 + Math.max(r.length, 1) * 62 + 16, 24, "#ffffff");
   y += 48; const heads = ["Chapter", ...BOARD_CATS.map(c => c.short), "Pts"];
-  heads.forEach((h, i) => txt(h, i === 0 ? cols[0] + 20 : i === heads.length - 1 ? cols[5] - 20 : cols[i] + 60, y, F(700, 24), MUTED, i === 0 ? "left" : i === heads.length - 1 ? "right" : "center"));
+  heads.forEach((h, i) => txt(h, i === 0 ? cols[0] + 20 : i === heads.length - 1 ? cols[6] - 20 : cols[i] + 55, y, F(700, 23), MUTED, i === 0 ? "left" : i === heads.length - 1 ? "right" : "center"));
   y += 16;
   r.forEach((x, idx) => { y += 62; g.fillStyle = "#e3e6eb"; g.fillRect(60, y - 44, W - 120, 2);
-    txt(fit(x.place + "  " + short(x.name), F(700, 30), 330), cols[0] + 20, y, F(700, 30), INK);
-    BOARD_CATS.forEach((c, i) => txt(c.fmt(x[c.key]), cols[i + 1] + 60, y, F(400, 30), INK, "center"));
-    txt(String(x.points), cols[5] - 20, y, F(800, 32), BLUE, "right"); });
-  y += 60;
+    txt(fit(x.place + "  " + short(x.name), F(700, 30), 270), cols[0] + 20, y, F(700, 30), INK);
+    BOARD_CATS.forEach((c, i) => txt(c.fmt(x[c.key]), cols[i + 1] + 55, y, F(400, 30), INK, "center"));
+    txt(String(x.points), cols[6] - 20, y, F(800, 32), BLUE, "right"); });
+  y += 48; txt("Referrals, 1-to-1s and cousin visits are per member.", W / 2, y, F(400, 22), MUTED, "center"); y += 50;
   const wins = r.concat(d.idle).filter(x => x.winner).map(x => short(x.name) + ": " + x.winner);
   if (wins.length && y < H - 200) { txt("Members of the Month", 60, y + 20, F(800, 30), BLUE); y += 30;
     g.font = F(400, 26); let line = "";
