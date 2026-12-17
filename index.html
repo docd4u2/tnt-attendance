@@ -261,7 +261,7 @@ const Demo = (() => {
     save_visitors({ p_slug, p_pin, p_date, p_visitors }) { const c = ch(p_slug, p_pin); if (!c) return bad;
       const mt = (db.meetings[c.slug] || {})[p_date]; if (!mt) return { error: "Save the meeting first." };
       mt.visitors = p_visitors.filter(v => (v.name || "").trim()).map(v => { const m = !!v.tnt_member; return { name: v.name.trim(), tnt_member: m,
-        member_chapter: m ? v.member_chapter || null : null, subbing_for: m ? v.subbing_for || null : null,
+        member_chapter: m ? v.member_chapter || null : null, subbing_for: v.subbing_for || null,
         business: m ? null : v.business || null, category: m ? null : v.category || null, phone: m ? null : v.phone || null, email: m ? null : v.email || null }; });
       persist(); return { ok: true }; },
     get_visitors({ p_slug, p_pin, p_date }) { const c = ch(p_slug, p_pin); if (!c) return bad;
@@ -467,7 +467,6 @@ const VFIELDS = [["business", "Name of their business", "text", "organization"],
   ["phone", "Phone", "tel", "tel"], ["email", "Email", "email", "email"]];
 function visitorsCard() {
   const v = S.visitors || [];
-  const subOpts = sel => S.members.filter(m => m.active).map(m => `<option ${sel === m.name ? "selected" : ""}>${esc(m.name)}</option>`).join("");
   const chOpts = sel => [...(S.otherChapters || []), ...(sel && !(S.otherChapters || []).includes(sel) ? [sel] : [])]
     .map(c => `<option ${sel === c ? "selected" : ""}>${esc(c)}</option>`).join("");
   return `<div class="card">
@@ -488,13 +487,17 @@ function visitorsCard() {
         ${x.tnt_member === true ? `
           <label class="f" for="v${i}_member_chapter">Their chapter</label>
           <select class="t" id="v${i}_member_chapter" data-act="vischapter" data-i="${i}"><option value="">Pick their chapter</option>${chOpts(x.member_chapter)}</select>
-          <label class="f" for="v${i}_subbing_for">Subbing for</label>
-          <select class="t" id="v${i}_subbing_for" data-act="vissub" data-i="${i}"><option value="">Not subbing (just visiting)</option>${subOpts(x.subbing_for)}</select>
-          ${x.subbing_for ? `<p class="small muted" style="margin:0.4rem 0 0">${esc(x.subbing_for)} is marked Sub with ${esc(x.name || "this visitor")} as the sub.</p>` : ""}`
-        : x.tnt_member === false ? VFIELDS.map(([k, l, t, ac]) => `<label class="f" for="v${i}_${k}">${l}</label>
+          ${subPick(x, i)}`
+        : x.tnt_member === false ? subPick(x, i) + VFIELDS.map(([k, l, t, ac]) => `<label class="f" for="v${i}_${k}">${l}</label>
           <input class="t" id="v${i}_${k}" type="${t}" autocomplete="${ac}" data-act="visfield" data-i="${i}" data-k="${k}" value="${esc(x[k] || "")}">`).join("") : ""}
       </div>`).join("") + `<button class="btn ghost full" data-act="visadd" style="margin-top:0.7rem">+ Add another visitor</button>` : ""}
   </div>`;
+}
+function subPick(x, i) {
+  const opts = S.members.filter(m => m.active).map(m => `<option ${x.subbing_for === m.name ? "selected" : ""}>${esc(m.name)}</option>`).join("");
+  return `<label class="f" for="v${i}_subbing_for">Subbing for</label>
+    <select class="t" id="v${i}_subbing_for" data-act="vissub" data-i="${i}"><option value="">Not subbing (just visiting)</option>${opts}</select>
+    ${x.subbing_for ? `<p class="small muted" style="margin:0.4rem 0 0">${esc(x.subbing_for)} is marked Sub with ${esc(x.name || "this visitor")} as the sub.</p>` : ""}`;
 }
 function linkSub(x) {
   const m = S.members.find(mm => mm.name === x.subbing_for); if (!m) return;
@@ -1068,7 +1071,7 @@ app.addEventListener("change", async ev => {
 app.addEventListener("input", ev => {
   const t = ev.target;
   if (t.dataset.act === "visfield") { const x = S.visitors[Number(t.dataset.i)];
-    if (t.dataset.k === "name" && x.tnt_member && x.subbing_for) { const m = S.members.find(mm => mm.name === x.subbing_for);
+    if (t.dataset.k === "name" && x.subbing_for) { const m = S.members.find(mm => mm.name === x.subbing_for);
       if (m) { const e = entry(m.id); if (e.status === "sub" && (!e.sub_name || e.sub_name === (x.name || ""))) e.sub_name = t.value; } }
     x[t.dataset.k] = t.value; S.dirty = true;
     const bar = document.querySelector(".savebar"); if (bar) bar.outerHTML = saveBar(); }
