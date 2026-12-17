@@ -272,6 +272,14 @@ const Demo = (() => {
       return { visitors: mVis(db.chapters.find(x => x.slug === p_slug), p_month) }; },
     admin_all_visitors({ p_admin_pin }) { if (p_admin_pin !== db.owner) return badOwner;
       return { visitors: db.chapters.flatMap(c => Object.entries(db.meetings[c.slug] || {}).flatMap(([d, mt]) => (mt.visitors || []).map(v => ({ ...v, date: d, chapter: c.name })))).sort((a, b) => b.date.localeCompare(a.date)) }; },
+    admin_leaderboard({ p_admin_pin, p_month }) { if (p_admin_pin !== db.owner) return badOwner; const pre = p_month.slice(0, 7);
+      return { month: pre + "-01", chapters: db.chapters.map(c => { const mts = Object.entries(db.meetings[c.slug] || {}).filter(([dd]) => dd.startsWith(pre));
+        const es = mts.flatMap(([, mt]) => Object.values(mt.entries)); const sum = k => es.reduce((n, e) => n + (e[k] || 0), 0);
+        return { slug: c.slug, name: c.name, members: c.members.filter(m => m.active).length, meetings: mts.length,
+          present: es.filter(e => e.status === "present").length, subs: es.filter(e => e.status === "sub").length, marked: es.length,
+          referrals: sum("referrals"), outside_meetings: sum("outside_meetings"), member_visitors: sum("visitors"),
+          prospects: mts.flatMap(([, mt]) => mt.visitors || []).filter(v => !v.tnt_member).length, new_members: 0,
+          winner: ((db.winners || {})[c.slug + pre] || {}).name || null }; }) }; },
     admin_clear_draw({ p_admin_pin, p_slug, p_month }) { if (p_admin_pin !== db.owner) return badOwner;
       if (db.winners) delete db.winners[p_slug + p_month.slice(0, 7)]; persist(); return { ok: true }; },
     add_member({ p_slug, p_pin, p_name, p_company }) { const c = ch(p_slug, p_pin); if (!c) return bad;
@@ -369,7 +377,7 @@ let S = {
 window.addEventListener("beforeunload", e => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
 
 /* ---------- Rendering ---------- */
-const TNT_LOGO = "https://totalnetworkingteam.com/wp-content/uploads/2024/11/TNT-logo-blue.svg";
+const TNT_LOGO = "/tnt-logo.svg";
 function shell(title, inner, opts = {}) {
   const tabs = opts.tabs ? `<nav class="tabs">${opts.tabs.map(([v, l]) =>
     `<button data-go="${v}" class="${S.view === v ? "on" : ""}">${l}</button>`).join("")}</nav>` : "";
@@ -583,15 +591,17 @@ function monthView(sum, isChapter, slugForOwner) {
       <h2>60-second winners</h2>
       ${sum.meetings.length ? sum.meetings.map(mt => `<div class="kv"><span>${esc(niceDate(mt.date))}</span><span>${esc(mt.winner || "—")}</span></div>`).join("") : `<p class="muted small">No meetings entered this month.</p>`}
     </div>
-    <div class="card">
-      <h2>Visitors this month</h2>
-      ${(sum.visitorList || []).length ? sum.visitorList.map(v => `<div class="vrow"><b>${esc(v.name)}</b>${v.tnt_member ? " · TNT member" + (v.member_chapter ? ", " + esc(v.member_chapter) : "") : v.business ? " · " + esc(v.business) : ""}
-          <div class="small muted">${esc(niceDate(v.date))}${v.tnt_member ? (v.subbing_for ? " · subbed for " + esc(v.subbing_for) : " · visiting") : v.category ? " · " + esc(v.category) : ""}</div>
+    ${(() => { const all = sum.visitorList || [], pros = all.filter(v => !v.tnt_member), cousins = all.length - pros.length;
+      return `<div class="card">
+      <h2>Prospect call list</h2>
+      <p class="small muted">Visitors this month who aren't TNT members.${cousins ? ` (${cousins} TNT cousin${cousins === 1 ? "" : "s"} also visited, not listed.)` : ""}</p>
+      ${pros.length ? pros.map(v => `<div class="vrow"><b>${esc(v.name)}</b>${v.business ? " · " + esc(v.business) : ""}
+          <div class="small muted">${esc(niceDate(v.date))}${v.category ? " · " + esc(v.category) : ""}</div>
           ${v.phone ? `<div class="small"><a href="tel:${esc(v.phone.replace(/[^0-9+]/g, ""))}">${esc(v.phone)}</a></div>` : ""}
           ${v.email ? `<div class="small"><a href="mailto:${esc(v.email)}">${esc(v.email)}</a></div>` : ""}</div>`).join("")
-        + `<button class="btn ghost full" data-act="exportvisitors" style="margin-top:0.7rem">Export visitors</button>`
-        : `<p class="muted small">No visitors entered this month.</p>`}
-    </div>
+        + `<button class="btn ghost full" data-act="exportvisitors" style="margin-top:0.7rem">Export call list</button>`
+        : `<p class="muted small">No prospects entered this month.</p>`}
+    </div>`; })()}
     <div class="card">
       <h2>How entries work</h2>
       <p class="small muted">Each week, a member gets 1 entry for each of these that happened:</p>
@@ -637,8 +647,8 @@ function downloadCSV(filename, rows) {
 const CSV_HEAD = ["Chapter", "Meets", "Name", "Company", "Status"];
 const csvRows = (chapter, members) => members.map(m => [chapter.name, DAYS[chapter.meeting_weekday] + "s", m.name, m.company || "", m.active ? "Active" : "Inactive"]);
 const fileDate = () => iso(new Date());
-const VCSV_HEAD = ["Chapter", "Meeting date", "Name", "TNT member", "Their chapter", "Subbing for", "Business", "Category", "Phone", "Email"];
-const vcsv = v => [v.chapter || "", v.date, v.name, v.tnt_member ? "Yes" : "No", v.member_chapter || "", v.subbing_for || "", v.business || "", v.category || "", v.phone || "", v.email || ""];
+const VCSV_HEAD = ["Chapter", "Visited on", "Name", "Business", "Category", "Phone", "Email"];
+const vcsv = v => [v.chapter || "", v.date, v.name, v.business || "", v.category || "", v.phone || "", v.email || ""];
 
 function rosterView() {
   return `<div class="card">
@@ -724,11 +734,13 @@ function ownerView() {
     return `<p><button class="linkbtn" data-act="ownerback">‹ All chapters</button></p><h2>${esc(c.name)}</h2>` +
       monthView(S.ownerSummary.data, false, c.slug);
   }
+  if (S.ownerBoard) return leaderboardView();
   const today = iso(new Date());
   const allFlags = o.chapters.reduce((n, c) => n + c.flags.filter(f => f.level === "over").length, 0);
   return `<div class="card">
       <h2>All chapters</h2>
       <p class="small muted">${o.chapters.length} chapters · ${allFlags} member${allFlags === 1 ? "" : "s"} at the attendance limit.</p>
+      <button class="btn full" data-act="board" style="margin-top:0.6rem">🏆 Chapter leaderboard</button>
     </div>
     ${o.chapters.map(c => {
       const days = c.last_meeting ? Math.round((parseISO(today) - parseISO(c.last_meeting)) / 864e5) : null;
@@ -748,7 +760,7 @@ function ownerView() {
       <h2>Export</h2>
       <p class="small muted">Download every chapter's members in one spreadsheet file, for a master list or the webmaster.</p>
       <button class="btn ghost full" data-act="exportall">Export all chapters and members</button>
-      <button class="btn ghost full" data-act="exportallvisitors" style="margin-top:0.5rem">Export all visitors</button>
+      <button class="btn ghost full" data-act="exportallvisitors" style="margin-top:0.5rem">Export prospect call list (all chapters)</button>
     </div>
     ${chapterForm(o)}`;
 }
@@ -786,9 +798,113 @@ async function loadMonth() {
 }
 
 async function loadOwner() {
-  S.owner = null; S.ownerSummary = null; S.ownerMembers = null; render();
+  S.owner = null; S.ownerSummary = null; S.ownerMembers = null; S.ownerBoard = null; render();
   S.owner = await rpc("admin_overview", { p_admin_pin: S.auth.pin });
   render();
+}
+
+async function loadBoard() {
+  S.ownerBoard = { data: null }; render();
+  try { S.ownerBoard.data = scoreBoard(await rpc("admin_leaderboard", { p_admin_pin: S.auth.pin, p_month: S.month })); }
+  catch (e) { toast(e.message); S.ownerBoard = null; }
+  render();
+}
+/* Chapter competition: rank active chapters in each category; 1st place gets as many points as there are chapters competing. */
+const BOARD_CATS = [
+  { key: "refPM", label: "Referrals per member", short: "Ref / mbr", fmt: v => v.toFixed(1) },
+  { key: "visitors", label: "Visitors", short: "Visitors", fmt: v => String(v) },
+  { key: "omPM", label: "Outside meetings per member", short: "1-to-1 / mbr", fmt: v => v.toFixed(1) },
+  { key: "att", label: "Attendance (subs count)", short: "Attend", fmt: v => Math.round(v * 100) + "%" }
+];
+function scoreBoard(r) {
+  const rows = r.chapters.map(c => ({ ...c, active: c.meetings > 0 && c.members > 0,
+    refPM: c.members ? c.referrals / c.members : 0, omPM: c.members ? c.outside_meetings / c.members : 0,
+    visitors: Math.max(c.prospects, c.member_visitors), att: c.marked ? (c.present + c.subs) / c.marked : 0, points: 0, catPts: {} }));
+  const act = rows.filter(x => x.active), n = act.length;
+  for (const cat of BOARD_CATS) {
+    const sorted = [...act].sort((a, b) => b[cat.key] - a[cat.key]);
+    sorted.forEach((x, i) => { const first = sorted.findIndex(y => Math.abs(y[cat.key] - x[cat.key]) < 1e-9); x.catPts[cat.key] = n - first; x.points += n - first; });
+  }
+  act.sort((a, b) => b.points - a.points || b.refPM - a.refPM || a.name.localeCompare(b.name));
+  act.forEach((x, i) => { x.place = i > 0 && act[i - 1].points === x.points && act[i - 1].refPM === x.refPM ? act[i - 1].place : i + 1; });
+  return { month: r.month, ranked: act, idle: rows.filter(x => !x.active) };
+}
+const short = name => String(name).replace(/^TNT\s+/i, "");
+const ordinal = k => k + (k % 10 === 1 && k % 100 !== 11 ? "st" : k % 10 === 2 && k % 100 !== 12 ? "nd" : k % 10 === 3 && k % 100 !== 13 ? "rd" : "th");
+function leaderboardView() {
+  const d = S.ownerBoard.data;
+  const head = `<p><button class="linkbtn" data-act="lbback">‹ All chapters</button></p><h2>Chapter leaderboard</h2>
+    <div class="datebar"><button class="arrow" data-act="lbmon" data-n="-1" aria-label="Previous month">‹</button>
+      <div class="mid"><b>${esc(niceMonth(S.month))}</b></div>
+      <button class="arrow" data-act="lbmon" data-n="1" aria-label="Next month" ${S.month >= iso(new Date()).slice(0, 7) + "-01" ? "disabled" : ""}>›</button></div>`;
+  if (!d) return head + `<div class="loading">Loading…</div>`;
+  return head + `
+    <div class="card">
+      ${d.ranked.length ? d.ranked.map(x => `<div class="lbrow ${x.place === 1 ? "lead" : ""}"><span class="rk">${["🥇", "🥈", "🥉"][x.place - 1] || x.place}</span>
+        <div class="who"><b>${esc(short(x.name))}</b> · ${x.points} pts
+          <div class="stats">${BOARD_CATS.map(c => `<span>${c.short} ${c.fmt(x[c.key])}</span>`).join(" · ")} · <span>${x.members} members</span></div></div></div>`).join("")
+        : `<p class="muted small">No chapter has entered a meeting for this month yet.</p>`}
+      ${d.idle.length ? `<p class="small muted" style="margin-top:0.6rem">No meetings entered: ${d.idle.map(x => esc(short(x.name))).join(", ")}</p>` : ""}
+    </div>
+    <button class="btn full" data-act="lbimage" ${d.ranked.length ? "" : "disabled"} style="margin-top:0.9rem">Download leaderboard picture</button>
+    <p class="small muted" style="text-align:center;margin-top:0.4rem">A picture to post on Discord, Facebook or in a text.</p>
+    <div class="card">
+      <h2>How chapters score</h2>
+      <p class="small muted">Chapters are ranked in each category. With ${d.ranked.length || "all"} chapters competing, 1st place in a category earns ${d.ranked.length || "that many"} points, 2nd one less, and so on. Most points wins the month. Ties share points.</p>
+      <ol class="small rules">${BOARD_CATS.map(c => `<li>${c.label}</li>`).join("")}</ol>
+      <p class="small muted">Per-member numbers keep it fair between big and small chapters. Visitors counts the visitors logged, or the visitors on members' slips if that's higher. Only chapters that entered at least one meeting that month are ranked.</p>
+    </div>`;
+}
+async function downloadBoardImage() {
+  const d = S.ownerBoard.data, W = 1080, H = 1350, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const g = cv.getContext("2d"), BLUE = "#3a67b1", INK = "#1a2433", MUTED = "#5b6475";
+  try { await Promise.all(["800 40px 'Open Sans'", "700 30px 'Open Sans'", "400 28px 'Open Sans'"].map(f => document.fonts.load(f))); } catch (e) {}
+  const F = (w, sz) => `${w} ${sz}px 'Open Sans', Arial, sans-serif`;
+  const rr = (x, y, w, h, r, fill) => { g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = fill; g.fill(); };
+  const txt = (t, x, y, font, color, align = "left") => { g.font = font; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); };
+  const fit = (t, font, max) => { g.font = font; while (g.measureText(t).width > max && t.length > 3) t = t.slice(0, -2) + "…"; return t; };
+  g.fillStyle = "#f2f4f8"; g.fillRect(0, 0, W, H);
+  g.fillStyle = BLUE; g.fillRect(0, 0, W, 250);
+  rr(60, 45, 250, 160, 22, "#ffffff");
+  const logo = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = TNT_LOGO; });
+  if (logo) g.drawImage(logo, 80, 58, 210, 131); else txt("TNT", 185, 150, F(800, 80), BLUE, "center");
+  txt("TOTAL NETWORKING TEAM", 350, 95, F(700, 26), "#dbe6f7");
+  txt("Chapter Leaderboard", 350, 155, F(800, 58), "#ffffff");
+  txt(niceMonth(S.month), 350, 205, F(600, 34), "#ffffff");
+  const r = d.ranked, medal = [["#f6c945", "#7a5a00"], ["#d5d9e0", "#3f4652"], ["#e8a879", "#6b3a16"]];
+  let y = 290;
+  if (r[0]) { rr(60, y, W - 120, 150, 24, medal[0][0]);
+    txt("🏆", 120, y + 100, F(400, 70), INK, "center");
+    txt(fit("1st  " + short(r[0].name), F(800, 56), 700), 190, y + 82, F(800, 56), medal[0][1]);
+    txt(r[0].points + " points", 190, y + 128, F(600, 32), medal[0][1]); y += 175; }
+  const half = (W - 120 - 24) / 2;
+  [1, 2].forEach((k, i) => { const x = r[k]; if (!x) return; const px = 60 + i * (half + 24);
+    rr(px, y, half, 120, 22, medal[k][0]);
+    txt(fit(ordinal(x.place) + "  " + short(x.name), F(800, 38), half - 50), px + 28, y + 58, F(800, 38), medal[k][1]);
+    txt(x.points + " points", px + 28, y + 98, F(600, 28), medal[k][1]); });
+  if (r[1]) y += 150;
+  const cols = [60, 390, 530, 680, 830, W - 60];
+  rr(40, y, W - 80, 64 + Math.max(r.length, 1) * 62 + 16, 24, "#ffffff");
+  y += 48; const heads = ["Chapter", ...BOARD_CATS.map(c => c.short), "Pts"];
+  heads.forEach((h, i) => txt(h, i === 0 ? cols[0] + 20 : i === heads.length - 1 ? cols[5] - 20 : cols[i] + 60, y, F(700, 24), MUTED, i === 0 ? "left" : i === heads.length - 1 ? "right" : "center"));
+  y += 16;
+  r.forEach((x, idx) => { y += 62; g.fillStyle = "#e3e6eb"; g.fillRect(60, y - 44, W - 120, 2);
+    txt(fit(x.place + "  " + short(x.name), F(700, 30), 330), cols[0] + 20, y, F(700, 30), INK);
+    BOARD_CATS.forEach((c, i) => txt(c.fmt(x[c.key]), cols[i + 1] + 60, y, F(400, 30), INK, "center"));
+    txt(String(x.points), cols[5] - 20, y, F(800, 32), BLUE, "right"); });
+  y += 60;
+  const wins = r.concat(d.idle).filter(x => x.winner).map(x => short(x.name) + ": " + x.winner);
+  if (wins.length && y < H - 200) { txt("Members of the Month", 60, y + 20, F(800, 30), BLUE); y += 30;
+    g.font = F(400, 26); let line = "";
+    for (const w of wins) { const t = line ? line + "  ·  " + w : w; if (g.measureText(t).width > W - 120) { y += 40; txt(line, 60, y, F(400, 26), INK); line = w; } else line = t; }
+    if (line && y < H - 140) { y += 40; txt(line, 60, y, F(400, 26), INK); } }
+  g.fillStyle = BLUE; g.fillRect(0, H - 80, W, 80);
+  txt("tnt.personalsystems.com  ·  Powered by Personal Systems", W / 2, H - 30, F(600, 28), "#ffffff", "center");
+  const blob = await new Promise(res => cv.toBlob(res, "image/png"));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = "tnt-chapter-leaderboard-" + S.month.slice(0, 7) + ".png"; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast("Leaderboard picture downloaded");
 }
 
 async function loadOwnerMembers(slug) {
@@ -876,11 +992,11 @@ app.addEventListener("click", async ev => {
   if (act === "visadd") { S.visitors.push({}); S.dirty = true; render(); const f = document.getElementById("v" + (S.visitors.length - 1) + "_name"); if (f) f.focus(); return; }
   if (act === "visdel") { S.visitors.splice(Number(b.dataset.i), 1); if (!S.visitors.length) S.hadVisitors = false; S.dirty = true; render(); return; }
   if (act === "exportvisitors") { const sum = S.ownerSummary ? S.ownerSummary.data : S.summary; const name = S.ownerSummary ? S.owner.chapters.find(c => c.slug === S.ownerSummary.slug).name : S.chapter.name;
-    downloadCSV("tnt-visitors-" + name.replace(/\W+/g, "-").toLowerCase() + "-" + S.month.slice(0, 7) + ".csv",
-      [VCSV_HEAD.slice(1), ...(sum.visitorList || []).map(v => vcsv(v).slice(1))]); toast("Export downloaded"); return; }
+    downloadCSV("tnt-call-list-" + name.replace(/\W+/g, "-").toLowerCase() + "-" + S.month.slice(0, 7) + ".csv",
+      [VCSV_HEAD.slice(1), ...(sum.visitorList || []).filter(v => !v.tnt_member).map(v => vcsv(v).slice(1))]); toast("Export downloaded"); return; }
   if (act === "exportallvisitors") { b.disabled = true;
     try { const r = await rpc("admin_all_visitors", { p_admin_pin: S.auth.pin });
-      downloadCSV("tnt-all-visitors-" + fileDate() + ".csv", [VCSV_HEAD, ...r.visitors.map(vcsv)]); toast("Export downloaded"); } catch (e) { toast(e.message); }
+      downloadCSV("tnt-prospect-call-list-" + fileDate() + ".csv", [VCSV_HEAD, ...r.visitors.filter(v => !v.tnt_member).map(vcsv)]); toast("Export downloaded"); } catch (e) { toast(e.message); }
     b.disabled = false; return; }
   if (act === "goals") { S.goalsOpen = !S.goalsOpen; render(); return; }
   if (act === "draw") {
@@ -901,6 +1017,10 @@ app.addEventListener("click", async ev => {
       m.active = !m.active; toast(m.active ? m.name + " reactivated" : m.name + " made inactive"); } catch (e) { toast(e.message); }
     render(); return; }
   if (act === "ownermonth") { S.month = iso(new Date()).slice(0, 8) + "01"; return loadOwnerMonth(b.dataset.slug); }
+  if (act === "board") return loadBoard();
+  if (act === "lbmon") { const d = parseISO(S.month); d.setMonth(d.getMonth() + Number(b.dataset.n)); S.month = iso(d); return loadBoard(); }
+  if (act === "lbimage") { b.disabled = true; try { await downloadBoardImage(); } catch (e) { toast("Couldn't make the image: " + e.message); } b.disabled = false; return; }
+  if (act === "lbback") { S.ownerBoard = null; render(); return; }
   if (act === "ownerback") { const back = !!S.ownerMembers; S.ownerSummary = null; S.ownerMembers = null; return back ? loadOwner() : render(); }
   if (act === "chapteredit") { S.chapterPick = b.dataset.slug; render();
     const el = document.getElementById("chapterform"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
