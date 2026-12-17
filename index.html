@@ -181,7 +181,7 @@ const Demo = (() => {
       ["Davin Emerson","Personal Systems"],["Greg Morris","Selke Solutions"],["Heather Hebert","Maker Building Company"],
       ["Jordan Washam","Mortgage Investors Group"],["Natalie Walz","Real Estate Solutions Commercial"],["Scott Marion","Capital Choice Financial"],
       ["Stephen Lyle","Selke Solutions"],["Tyler Mascia","Shelter Insurance"],["Tyler Newman",null]];
-    return { chapters: [{ slug: "trailblazers", name: "TNT Trailblazers", meeting_weekday: 3, pin: "1234",
+    return { chapters: [{ slug: "trailblazers", name: "TNT Trailblazers", meeting_weekday: 3, pin: "1234", host_pin: "5678",
       members: names.map(([n, c]) => ({ id: uid(), name: n, company: c, active: true })) }],
       meetings: {}, owner: "0000" };
   }
@@ -189,6 +189,7 @@ const Demo = (() => {
   if (!db) db = seed();
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} };
   const ch = (slug, pin) => db.chapters.find(c => c.slug === String(slug || "").trim().toLowerCase() && c.pin === pin);
+  const hch = (slug, pin) => db.chapters.find(c => c.slug === String(slug || "").trim().toLowerCase() && c.host_pin && c.host_pin === pin);
   const bad = { error: "Wrong chapter code or PIN. (Demo: trailblazers / 1234)" };
   const badOwner = { error: "Wrong corporate PIN. (Demo: 0000)" };
   function flags(c) {
@@ -234,8 +235,8 @@ const Demo = (() => {
   const mVis = (c, m) => Object.entries(db.meetings[c.slug] || {}).filter(([d]) => d.startsWith(m.slice(0, 7))).sort()
     .flatMap(([d, mt]) => (mt.visitors || []).map(v => ({ ...v, date: d })));
   const fns = {
-    login({ p_slug, p_pin }) { const c = ch(p_slug, p_pin); if (!c) return bad;
-      return { chapter: { slug: c.slug, name: c.name, meeting_weekday: c.meeting_weekday },
+    login({ p_slug, p_pin }) { const c = ch(p_slug, p_pin) || hch(p_slug, p_pin); if (!c) return bad;
+      return { role: c.pin === p_pin ? "vp" : "host", chapter: { slug: c.slug, name: c.name, meeting_weekday: c.meeting_weekday, has_host_pin: !!c.host_pin },
         members: [...c.members].sort((a, b) => a.name.localeCompare(b.name)), settings: settingsJson() }; },
     get_meeting({ p_slug, p_pin, p_date }) { const c = ch(p_slug, p_pin); if (!c) return bad;
       const mt = (db.meetings[c.slug] || {})[p_date];
@@ -273,15 +274,33 @@ const Demo = (() => {
     admin_all_visitors({ p_admin_pin }) { if (p_admin_pin !== db.owner) return badOwner;
       return { visitors: db.chapters.flatMap(c => Object.entries(db.meetings[c.slug] || {}).flatMap(([d, mt]) => (mt.visitors || []).map(v => ({ ...v, date: d, chapter: c.name })))).sort((a, b) => b.date.localeCompare(a.date)) }; },
     admin_leaderboard({ p_admin_pin, p_month }) { if (p_admin_pin !== db.owner) return badOwner; const pre = p_month.slice(0, 7);
-      return { month: pre + "-01", chapters: db.chapters.map(c => { const mts = Object.entries(db.meetings[c.slug] || {}).filter(([dd]) => dd.startsWith(pre));
+      return { month: pre + "-01", chapters: db.chapters.map(c => { const mts = Object.entries(db.meetings[c.slug] || {}).filter(([dd, mt]) => dd.startsWith(pre) && Object.keys(mt.entries || {}).length);
         const es = mts.flatMap(([, mt]) => Object.values(mt.entries)); const sum = k => es.reduce((n, e) => n + (e[k] || 0), 0);
         return { slug: c.slug, name: c.name, members: c.members.filter(m => m.active).length, meetings: mts.length,
           present: es.filter(e => e.status === "present").length, subs: es.filter(e => e.status === "sub").length, marked: es.length,
           referrals: sum("referrals"), outside_meetings: sum("outside_meetings"), member_visitors: sum("visitors"),
-          prospects: mts.flatMap(([, mt]) => mt.visitors || []).filter(v => !v.tnt_member).length, new_members: 0,
+          prospects: mts.flatMap(([, mt]) => mt.visitors || []).filter(v => !v.tnt_member).length, new_members: c.members.filter(m => (m.created || "").startsWith(pre)).length,
           cousin_slips: sum("cross_networked") + sum("subbed_other"),
           cousin_logged: db.chapters.filter(o => o !== c).flatMap(o => Object.entries(db.meetings[o.slug] || {}).filter(([dd]) => dd.startsWith(pre)).flatMap(([, mt]) => mt.visitors || [])).filter(v => v.tnt_member && v.member_chapter === c.name).length,
           winner: ((db.winners || {})[c.slug + pre] || {}).name || null }; }) }; },
+    host_get_visitors({ p_slug, p_pin, p_date }) { const c = hch(p_slug, p_pin); if (!c) return bad;
+      return { visitors: ((db.meetings[c.slug] || {})[p_date] || {}).visitors || [], chapters: db.chapters.filter(o => o !== c).map(o => o.name).concat(["TNT Directors", "TNT Generators", "TNT Originals"]).filter((x, i, a) => a.indexOf(x) === i).sort() }; },
+    host_save_visitors({ p_slug, p_pin, p_date, p_visitors }) { const c = hch(p_slug, p_pin); if (!c) return bad;
+      db.meetings[c.slug] = db.meetings[c.slug] || {}; const mt = db.meetings[c.slug][p_date] || (db.meetings[c.slug][p_date] = { winner: null, entries: {}, visitors: [] });
+      mt.visitors = p_visitors.filter(v => (v.name || "").trim()).map(v => { const m = !!v.tnt_member; return { name: v.name.trim(), tnt_member: m,
+        member_chapter: m ? v.member_chapter || null : null, subbing_for: v.subbing_for || null,
+        business: m ? null : v.business || null, category: m ? null : v.category || null, phone: m ? null : v.phone || null, email: m ? null : v.email || null }; });
+      for (const v of mt.visitors) { const mm = c.members.find(x => x.name === v.subbing_for); if (!mm) continue; const e = mt.entries[mm.id];
+        if (!e) mt.entries[mm.id] = { member_id: mm.id, status: "sub", sub_name: v.name }; else if (e.status === "sub") e.sub_name = v.name; }
+      persist(); return { ok: true }; },
+    set_host_pin({ p_slug, p_pin, p_new_pin }) { const c = ch(p_slug, p_pin); if (!c) return bad;
+      if (!p_new_pin || p_new_pin.trim().length < 4) return { error: "The Visitor Host PIN needs at least 4 digits." };
+      if (p_new_pin.trim() === p_pin) return { error: "Use a PIN that is different from your VP PIN." };
+      c.host_pin = p_new_pin.trim(); persist(); return { ok: true }; },
+    admin_set_host_pin({ p_admin_pin, p_slug, p_new_pin }) { if (p_admin_pin !== db.owner) return badOwner; const c = db.chapters.find(x => x.slug === p_slug);
+      if (!p_new_pin || p_new_pin.trim().length < 4) return { error: "The Visitor Host PIN needs at least 4 digits." };
+      if (!c || c.pin === p_new_pin.trim()) return { error: "Use a PIN that is different from the VP PIN." }; c.host_pin = p_new_pin.trim(); persist(); return { ok: true }; },
+    chapter_leaderboard({ p_slug, p_pin, p_month }) { if (!ch(p_slug, p_pin)) return bad; return fns.admin_leaderboard({ p_admin_pin: db.owner, p_month }); },
     admin_clear_draw({ p_admin_pin, p_slug, p_month }) { if (p_admin_pin !== db.owner) return badOwner;
       if (db.winners) delete db.winners[p_slug + p_month.slice(0, 7)]; persist(); return { ok: true }; },
     add_member({ p_slug, p_pin, p_name, p_company }) { const c = ch(p_slug, p_pin); if (!c) return bad;
@@ -417,10 +436,25 @@ function render() {
       </form>
     </div>
     <p style="text-align:center"><button class="linkbtn" data-go="login">Chapter login</button></p>`);
+  else if (v === "meeting" && S.role === "host") app.innerHTML = shell(S.chapter.name, hostView(), { out: true }) + saveBar();
   else if (v === "meeting") app.innerHTML = shell(S.chapter.name, meetingView(), { tabs: chapterTabs, out: true }) + saveBar();
+  else if (v === "board") app.innerHTML = shell(S.chapter.name, leaderboardView(), { tabs: chapterTabs, out: true });
   else if (v === "month") app.innerHTML = shell(S.chapter.name, monthView(S.summary, true), { tabs: chapterTabs, out: true });
   else if (v === "roster") app.innerHTML = shell(S.chapter.name, rosterView(), { tabs: chapterTabs, out: true });
   else if (v === "owner") app.innerHTML = shell("TNT Corporate", ownerView(), { out: true });
+}
+
+function hostView() {
+  if (S.loading) return `<div class="loading">Loading…</div>`;
+  return `
+    <div class="datebar">
+      <button class="arrow" data-act="week" data-n="-7" aria-label="Previous week">‹</button>
+      <div class="mid"><b>${esc(niceDate(S.date))}</b>
+        <input type="date" value="${S.date}" max="${iso(new Date())}" data-act="pickdate" aria-label="Pick a date"></div>
+      <button class="arrow" data-act="week" data-n="7" aria-label="Next week" ${addDays(S.date, 7) > iso(new Date()) ? "disabled" : ""}>›</button>
+    </div>
+    <p class="small muted" style="text-align:center">Visitor Host: enter today's visitors from the sign-in sheet, then tap Save.</p>
+    ${visitorsCard()}`;
 }
 
 function meetingView() {
@@ -556,7 +590,7 @@ function monthView(sum, isChapter, slugForOwner) {
     return `<div class="goal"><div class="kv"><span>${label}</span><span><b>${have}</b>${want ? " of " + want : ""}</span></div>
       ${want ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}</div>`; };
   const d = sum.drawn;
-  return picker + `
+  return picker + (isChapter ? `<button class="btn full" data-act="board" style="margin-top:0.9rem">🏆 Chapter leaderboard</button>` : "") + `
     <div class="card">
       <h2>Member of the Month raffle</h2>
       ${d ? `<div class="drawn">🎉 <b>${esc(d.name)}</b><div class="small">Drawn with ${d.entries} of ${d.total} entries</div></div>
@@ -674,6 +708,16 @@ function rosterView() {
       <h2>Export</h2>
       <p class="small muted">Download this chapter's member list as a spreadsheet file (opens in Excel or Google Sheets).</p>
       <button class="btn ghost full" data-act="exportvp">Export members</button>
+    </div>
+    <div class="card">
+      <h2>Visitor Host login</h2>
+      <p class="small muted">Your Visitor Host signs in with the chapter code <b>${esc(S.chapter.slug)}</b> and their own PIN. They only see the Visitors section, so they can enter visitors from the sign-in sheet. ${S.chapter.has_host_pin ? "A Visitor Host PIN is set. Enter a new one to change it." : "No Visitor Host PIN is set yet."}</p>
+      <form data-form="hostpin">
+        <label class="f" for="hp">${S.chapter.has_host_pin ? "New Visitor Host PIN" : "Visitor Host PIN"}</label>
+        <input class="t" id="hp" name="pin" inputmode="numeric" autocomplete="off" placeholder="At least 4 digits, not your VP PIN" required>
+        <div class="err" id="err"></div>
+        <button class="btn full" type="submit">Save Visitor Host PIN</button>
+      </form>
     </div>`;
 }
 
@@ -701,6 +745,8 @@ function chapterForm(o) {
         </select>
         <label class="f" for="cp">${ed ? "New VP PIN" : "VP PIN"}</label>
         <input class="t" id="cp" name="pin" inputmode="numeric" autocomplete="off" ${ed ? `placeholder="Leave blank to keep the current PIN"` : `placeholder="At least 4 digits" required`}>
+        <label class="f" for="chp">Visitor Host PIN</label>
+        <input class="t" id="chp" name="hostpin" inputmode="numeric" autocomplete="off" placeholder="Optional. Leave blank to keep it as is">
         <div class="err" id="err"></div>
         <button class="btn full" type="submit">${ed ? "Save changes" : "Add chapter"}</button>
       </form>
@@ -775,7 +821,7 @@ async function signIn(slug, pin) {
   const r = await rpc("login", { p_slug: slug, p_pin: pin });
   S.auth = { mode: "chapter", slug: r.chapter.slug, pin };
   store("tnt_auth", S.auth);
-  S.chapter = r.chapter; S.members = r.members; S.settings = r.settings;
+  S.chapter = r.chapter; S.members = r.members; S.settings = r.settings; S.role = r.role || "vp";
   S.date = lastMeetingDay(r.chapter.meeting_weekday);
   S.month = iso(new Date()).slice(0, 8) + "01";
   S.view = "meeting";
@@ -784,12 +830,18 @@ async function signIn(slug, pin) {
 
 async function loadMeeting() {
   S.loading = true; render();
+  if (S.role === "host") {
+    try { const vr = await rpc("host_get_visitors", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date });
+      S.visitors = vr.visitors.map(x => ({ ...x })); S.hadVisitors = S.visitors.length > 0; S.otherChapters = vr.chapters || [];
+      S.entries = {}; S.dirty = false; S.visDirty = false; S.open = new Set(); } catch (e) { toast(e.message); }
+    S.loading = false; render(); return;
+  }
   try {
     const r = await rpc("get_meeting", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date });
     S.entries = {}; r.entries.forEach(e => { S.entries[e.member_id] = { ...blankEntry(e.member_id), ...e, sub_name: e.sub_name || "" }; });
     S.winner = r.winner || null; S.dirty = false; S.open = new Set();
     const vr = await rpc("get_visitors", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date });
-    S.visitors = vr.visitors.map(x => ({ ...x })); S.hadVisitors = S.visitors.length > 0; S.otherChapters = vr.chapters || [];
+    S.visitors = vr.visitors.map(x => ({ ...x })); S.hadVisitors = S.visitors.length > 0; S.otherChapters = vr.chapters || []; S.visDirty = false;
   } catch (e) { toast(e.message); }
   S.loading = false; render();
 }
@@ -811,7 +863,8 @@ async function loadOwner() {
 async function loadBoard() {
   if (S.ownerBoard && S.ownerBoard.img) URL.revokeObjectURL(S.ownerBoard.img);
   S.ownerBoard = { data: null }; render();
-  try { S.ownerBoard.data = scoreBoard(await rpc("admin_leaderboard", { p_admin_pin: S.auth.pin, p_month: S.month })); }
+  try { S.ownerBoard.data = scoreBoard(await (S.auth.mode === "owner" ? rpc("admin_leaderboard", { p_admin_pin: S.auth.pin, p_month: S.month })
+      : rpc("chapter_leaderboard", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_month: S.month }))); }
   catch (e) { toast(e.message); S.ownerBoard = null; render(); return; }
   render();
   if (S.ownerBoard.data.ranked.length) {
@@ -827,6 +880,7 @@ const BOARD_CATS = [
   { key: "cousinPM", label: "Cousin visits per member (members visiting or subbing at other chapters)", short: "Cousins", fmt: v => v.toFixed(1) },
   { key: "att", label: "Attendance (subs count)", short: "Attend", fmt: v => Math.round(v * 100) + "%" }
 ];
+const NEW_MEMBER_BONUS = 1;
 function scoreBoard(r) {
   const rows = r.chapters.map(c => ({ ...c, active: c.meetings > 0 && c.members > 0,
     refPM: c.members ? c.referrals / c.members : 0, omPM: c.members ? c.outside_meetings / c.members : 0,
@@ -837,6 +891,7 @@ function scoreBoard(r) {
     const sorted = [...act].sort((a, b) => b[cat.key] - a[cat.key]);
     sorted.forEach((x, i) => { const first = sorted.findIndex(y => Math.abs(y[cat.key] - x[cat.key]) < 1e-9); x.catPts[cat.key] = n - first; x.points += n - first; });
   }
+  act.forEach(x => { x.bonus = (x.new_members || 0) * NEW_MEMBER_BONUS; x.points += x.bonus; });
   act.sort((a, b) => b.points - a.points || b.refPM - a.refPM || a.name.localeCompare(b.name));
   act.forEach((x, i) => { x.place = i > 0 && act[i - 1].points === x.points && act[i - 1].refPM === x.refPM ? act[i - 1].place : i + 1; });
   return { month: r.month, ranked: act, idle: rows.filter(x => !x.active) };
@@ -845,7 +900,7 @@ const short = name => String(name).replace(/^TNT\s+/i, "");
 const ordinal = k => k + (k % 10 === 1 && k % 100 !== 11 ? "st" : k % 10 === 2 && k % 100 !== 12 ? "nd" : k % 10 === 3 && k % 100 !== 13 ? "rd" : "th");
 function leaderboardView() {
   const d = S.ownerBoard.data;
-  const head = `<p><button class="linkbtn" data-act="lbback">‹ All chapters</button></p><h2>Chapter leaderboard</h2>
+  const head = `<p><button class="linkbtn" data-act="lbback">‹ ${S.auth.mode === "owner" ? "All chapters" : "Back to Month"}</button></p><h2>Chapter leaderboard</h2>
     <div class="datebar"><button class="arrow" data-act="lbmon" data-n="-1" aria-label="Previous month">‹</button>
       <div class="mid"><b>${esc(niceMonth(S.month))}</b></div>
       <button class="arrow" data-act="lbmon" data-n="1" aria-label="Next month" ${S.month >= iso(new Date()).slice(0, 7) + "-01" ? "disabled" : ""}>›</button></div>`;
@@ -862,7 +917,7 @@ function leaderboardView() {
     : `<div class="card"><p class="muted small">No chapter has entered a meeting for this month yet.</p></div>`) + `
     <div class="card">
       <h2>How chapters score</h2>
-      <p class="small muted">Chapters are ranked in each category. With ${d.ranked.length || "all"} chapters competing, 1st place in a category earns ${d.ranked.length || "that many"} points, 2nd one less, and so on. Most points wins the month. Ties share points.</p>
+      <p class="small muted">Chapters are ranked in each category. With ${d.ranked.length || "all"} chapters competing, 1st place in a category earns ${d.ranked.length || "that many"} points, 2nd one less, and so on. Each new member a chapter adds that month is a bonus point. Most points wins the month. Ties share points.</p>
       <ol class="small rules">${BOARD_CATS.map(c => `<li>${c.label}</li>`).join("")}</ol>
       <p class="small muted">Per-member numbers keep it fair between big and small chapters. Visitors counts the visitors logged, or the visitors on members' slips if that's higher. Cousin visits count when another chapter logs one of your members as a visitor, or from your members' slips, whichever is higher. Only chapters that entered at least one meeting that month are ranked.</p>
     </div>`;
@@ -895,16 +950,17 @@ async function drawBoard() {
     txt(fit(ordinal(x.place) + "  " + short(x.name), F(800, 38), half - 50), px + 28, y + 58, F(800, 38), medal[k][1]);
     txt(x.points + " points", px + 28, y + 98, F(600, 28), medal[k][1]); });
   if (r[1]) y += 150;
-  const cols = [60, 340, 465, 590, 715, 840, W - 60];
+  const cols = [60, 300, 415, 530, 645, 760, 870, W - 60];
   rr(40, y, W - 80, 64 + Math.max(r.length, 1) * 62 + 16, 24, "#ffffff");
-  y += 48; const heads = ["Chapter", ...BOARD_CATS.map(c => c.short), "Pts"];
-  heads.forEach((h, i) => txt(h, i === 0 ? cols[0] + 20 : i === heads.length - 1 ? cols[6] - 20 : cols[i] + 55, y, F(700, 23), MUTED, i === 0 ? "left" : i === heads.length - 1 ? "right" : "center"));
+  y += 48; const heads = ["Chapter", ...BOARD_CATS.map(c => c.short), "New", "Pts"];
+  heads.forEach((h, i) => txt(h, i === 0 ? cols[0] + 20 : i === heads.length - 1 ? cols[7] - 20 : cols[i] + 50, y, F(700, 22), MUTED, i === 0 ? "left" : i === heads.length - 1 ? "right" : "center"));
   y += 16;
   r.forEach((x, idx) => { y += 62; g.fillStyle = "#e3e6eb"; g.fillRect(60, y - 44, W - 120, 2);
-    txt(fit(x.place + "  " + short(x.name), F(700, 30), 270), cols[0] + 20, y, F(700, 30), INK);
-    BOARD_CATS.forEach((c, i) => txt(c.fmt(x[c.key]), cols[i + 1] + 55, y, F(400, 30), INK, "center"));
-    txt(String(x.points), cols[6] - 20, y, F(800, 32), BLUE, "right"); });
-  y += 48; txt("Referrals, 1-to-1s and cousin visits are per member.", W / 2, y, F(400, 22), MUTED, "center"); y += 50;
+    txt(fit(x.place + "  " + short(x.name), F(700, 28), 230), cols[0] + 20, y, F(700, 28), INK);
+    BOARD_CATS.forEach((c, i) => txt(c.fmt(x[c.key]), cols[i + 1] + 50, y, F(400, 28), INK, "center"));
+    txt(x.new_members ? "+" + x.new_members : "–", cols[6] + 50, y, F(400, 28), INK, "center");
+    txt(String(x.points), cols[7] - 20, y, F(800, 30), BLUE, "right"); });
+  y += 48; txt("Referrals, 1-to-1s and cousin visits are per member. New = new members (1 bonus point each).", W / 2, y, F(400, 21), MUTED, "center"); y += 50;
   const wins = r.concat(d.idle).filter(x => x.winner).map(x => short(x.name) + ": " + x.winner);
   if (wins.length && y < H - 200) { txt("Members of the Month", 60, y + 20, F(800, 30), BLUE); y += 30;
     g.font = F(400, 26); let line = "";
@@ -941,12 +997,21 @@ async function save() {
     toast("Enter a name for each visitor (or tap Remove)"); return; }
   if (S.hadVisitors && (S.visitors || []).some(x => (x.name || "").trim() && x.tnt_member == null)) {
     toast("Answer \"Are they a TNT member?\" for each visitor"); return; }
+  const visList = S.hadVisitors ? (S.visitors || []).filter(x => (x.name || "").trim()) : [];
   S.saving = true; render();
+  if (S.role === "host") {
+    try { await rpc("host_save_visitors", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date, p_visitors: visList });
+      S.dirty = false; S.visDirty = false; toast("Visitors saved"); } catch (e) { toast(e.message); }
+    S.saving = false; render(); return;
+  }
   try {
+    // Keep Sub marks the Visitor Host saved since this screen was opened
+    const cur = await rpc("get_meeting", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date });
+    for (const e of cur.entries || []) if (e.status === "sub" && !(S.entries[e.member_id] || {}).status && !entries.some(x => x.member_id === e.member_id))
+      entries.push({ ...blankEntry(e.member_id), ...e });
     await rpc("save_meeting", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date, p_winner: S.winner, p_entries: entries });
-    await rpc("save_visitors", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date,
-      p_visitors: S.hadVisitors ? (S.visitors || []).filter(x => (x.name || "").trim()) : [] });
-    S.dirty = false; toast("Meeting saved");
+    if (S.visDirty) await rpc("save_visitors", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date, p_visitors: visList });
+    S.dirty = false; S.saving = false; toast("Meeting saved"); await loadMeeting(); return;
   } catch (e) { toast(e.message); }
   S.saving = false; render();
 }
@@ -979,6 +1044,7 @@ app.addEventListener("click", async ev => {
     return;
   }
   const act = b.dataset.act, id = b.dataset.id;
+  if (/^vis/.test(act || "")) S.visDirty = true;
   if (act === "logout") return logout();
   if (act === "toggle") { S.open.has(id) ? S.open.delete(id) : S.open.add(id); render(); return; }
   if (act === "status") { const e = entry(id); e.status = e.status === b.dataset.s ? null : b.dataset.s;
@@ -1025,9 +1091,9 @@ app.addEventListener("click", async ev => {
       m.active = !m.active; toast(m.active ? m.name + " reactivated" : m.name + " made inactive"); } catch (e) { toast(e.message); }
     render(); return; }
   if (act === "ownermonth") { S.month = iso(new Date()).slice(0, 8) + "01"; return loadOwnerMonth(b.dataset.slug); }
-  if (act === "board") return loadBoard();
+  if (act === "board") { if (S.auth.mode !== "owner") S.view = "board"; return loadBoard(); }
   if (act === "lbmon") { const d = parseISO(S.month); d.setMonth(d.getMonth() + Number(b.dataset.n)); S.month = iso(d); return loadBoard(); }
-  if (act === "lbback") { S.ownerBoard = null; render(); return; }
+  if (act === "lbback") { S.ownerBoard = null; if (S.auth.mode !== "owner") { S.view = "month"; return loadMonth(); } render(); return; }
   if (act === "ownerback") { const back = !!S.ownerMembers; S.ownerSummary = null; S.ownerMembers = null; return back ? loadOwner() : render(); }
   if (act === "chapteredit") { S.chapterPick = b.dataset.slug; render();
     const el = document.getElementById("chapterform"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
@@ -1054,6 +1120,7 @@ app.addEventListener("click", async ev => {
 
 app.addEventListener("change", async ev => {
   const t = ev.target;
+  if (/^vis/.test(t.dataset.act || "")) S.visDirty = true;
   if (t.dataset.act === "vischapter") { S.visitors[Number(t.dataset.i)].member_chapter = t.value; S.dirty = true; return; }
   if (t.dataset.act === "vissub") { const x = S.visitors[Number(t.dataset.i)];
     const old = S.members.find(m => m.name === x.subbing_for);
@@ -1070,7 +1137,7 @@ app.addEventListener("change", async ev => {
 
 app.addEventListener("input", ev => {
   const t = ev.target;
-  if (t.dataset.act === "visfield") { const x = S.visitors[Number(t.dataset.i)];
+  if (t.dataset.act === "visfield") { S.visDirty = true; const x = S.visitors[Number(t.dataset.i)];
     if (t.dataset.k === "name" && x.subbing_for) { const m = S.members.find(mm => mm.name === x.subbing_for);
       if (m) { const e = entry(m.id); if (e.status === "sub" && (!e.sub_name || e.sub_name === (x.name || ""))) e.sub_name = t.value; } }
     x[t.dataset.k] = t.value; S.dirty = true;
@@ -1111,6 +1178,9 @@ app.addEventListener("submit", async ev => {
       await rpc("set_goals", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_month: S.month, p_referrals: n("referrals"),
         p_new_members: n("new_members"), p_outside_meetings: n("outside_meetings"), p_visitors: n("visitors") });
       S.goalsOpen = false; toast("Goals saved"); await loadMonth();
+    } else if (f.dataset.form === "hostpin") {
+      await rpc("set_host_pin", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_new_pin: fd.get("pin") });
+      S.chapter.has_host_pin = true; toast("Visitor Host PIN saved"); render(); return;
     } else if (f.dataset.form === "chapter") {
       const day = fd.get("day");
       const code = String(fd.get("slug") || "").toLowerCase().replace(/[^a-z0-9-]/g, "");
@@ -1118,11 +1188,13 @@ app.addEventListener("submit", async ev => {
       if (taken) throw new Error("The code \"" + code + "\" is already used by " + taken.name + ". Pick a different code, or pick " + taken.name + " in the Chapter list to edit it.");
       const r = await rpc("admin_save_chapter", { p_admin_pin: S.auth.pin, p_slug: fd.get("slug"), p_name: fd.get("name"),
         p_weekday: day === "" ? null : Number(day), p_new_pin: fd.get("pin") || null });
+      if (fd.get("hostpin")) await rpc("admin_set_host_pin", { p_admin_pin: S.auth.pin, p_slug: r.slug, p_new_pin: fd.get("hostpin") });
       S.chapterPick = r.slug; toast(r.created ? "Chapter added" : "Chapter updated"); await loadOwner(); return;
     }
   } catch (e) {
     const er = document.getElementById("err"); if (er) er.textContent = e.message; else toast(e.message);
   }
+  if (btn && btn.isConnected) btn.disabled = false;
   const b2 = document.querySelector("form button[type=submit]"); if (b2) b2.disabled = false;
 });
 
