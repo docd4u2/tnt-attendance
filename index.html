@@ -260,10 +260,13 @@ const Demo = (() => {
         return { ok: true, name: m.name, entries: m.points, total }; } } },
     save_visitors({ p_slug, p_pin, p_date, p_visitors }) { const c = ch(p_slug, p_pin); if (!c) return bad;
       const mt = (db.meetings[c.slug] || {})[p_date]; if (!mt) return { error: "Save the meeting first." };
-      mt.visitors = p_visitors.filter(v => (v.name || "").trim()).map(v => ({ name: v.name.trim(), business: v.business || null, category: v.category || null, phone: v.phone || null, email: v.email || null }));
+      mt.visitors = p_visitors.filter(v => (v.name || "").trim()).map(v => { const m = !!v.tnt_member; return { name: v.name.trim(), tnt_member: m,
+        member_chapter: m ? v.member_chapter || null : null, subbing_for: m ? v.subbing_for || null : null,
+        business: m ? null : v.business || null, category: m ? null : v.category || null, phone: m ? null : v.phone || null, email: m ? null : v.email || null }; });
       persist(); return { ok: true }; },
     get_visitors({ p_slug, p_pin, p_date }) { const c = ch(p_slug, p_pin); if (!c) return bad;
-      return { visitors: ((db.meetings[c.slug] || {})[p_date] || {}).visitors || [] }; },
+      return { visitors: ((db.meetings[c.slug] || {})[p_date] || {}).visitors || [],
+        chapters: ["TNT Directors", "TNT Generators", "TNT Harvesters", "TNT Legends", "TNT Originals", "TNT Producers", "TNT Waymakers"] }; },
     month_visitors({ p_slug, p_pin, p_month }) { const c = ch(p_slug, p_pin); if (!c) return bad; return { visitors: mVis(c, p_month) }; },
     admin_month_visitors({ p_admin_pin, p_slug, p_month }) { if (p_admin_pin !== db.owner) return badOwner;
       return { visitors: mVis(db.chapters.find(x => x.slug === p_slug), p_month) }; },
@@ -450,10 +453,13 @@ function meetingView() {
     <p class="small muted" style="text-align:center">Tap a name to enter slip numbers. Report activity at the meeting where it's turned in.</p>`;
 }
 
-const VFIELDS = [["name", "Name", "text", "name"], ["business", "Business", "text", "organization"], ["category", "Business category", "text", "off"],
+const VFIELDS = [["business", "Name of their business", "text", "organization"], ["category", "Business category", "text", "off"],
   ["phone", "Phone", "tel", "tel"], ["email", "Email", "email", "email"]];
 function visitorsCard() {
   const v = S.visitors || [];
+  const subOpts = sel => S.members.filter(m => m.active).map(m => `<option ${sel === m.name ? "selected" : ""}>${esc(m.name)}</option>`).join("");
+  const chOpts = sel => [...(S.otherChapters || []), ...(sel && !(S.otherChapters || []).includes(sel) ? [sel] : [])]
+    .map(c => `<option ${sel === c ? "selected" : ""}>${esc(c)}</option>`).join("");
   return `<div class="card">
     <div class="f" style="margin-top:0">👋 Visitors?</div>
     <div class="yn" role="group" aria-label="Visitors at this meeting">
@@ -462,10 +468,27 @@ function visitorsCard() {
     </div>
     ${S.hadVisitors ? v.map((x, i) => `<div class="visitor">
         <div class="vhead"><b>Visitor ${i + 1}</b><button class="linkbtn small" data-act="visdel" data-i="${i}">Remove</button></div>
-        ${VFIELDS.map(([k, l, t, ac]) => `<label class="f" for="v${i}_${k}">${l}</label>
-          <input class="t" id="v${i}_${k}" type="${t}" autocomplete="${ac}" data-act="visfield" data-i="${i}" data-k="${k}" value="${esc(x[k] || "")}">`).join("")}
+        <label class="f" for="v${i}_name">Name</label>
+        <input class="t" id="v${i}_name" type="text" autocomplete="name" data-act="visfield" data-i="${i}" data-k="name" value="${esc(x.name || "")}">
+        <div class="f">Are they a TNT member?</div>
+        <div class="yn" role="group" aria-label="Visitor ${i + 1} is a TNT member">
+          <button class="${x.tnt_member === true ? "on" : ""}" data-act="vismember" data-i="${i}" data-v="1" aria-pressed="${x.tnt_member === true}">Yes</button>
+          <button class="${x.tnt_member === false ? "on" : ""}" data-act="vismember" data-i="${i}" data-v="0" aria-pressed="${x.tnt_member === false}">No</button>
+        </div>
+        ${x.tnt_member === true ? `
+          <label class="f" for="v${i}_member_chapter">Their chapter</label>
+          <select class="t" id="v${i}_member_chapter" data-act="vischapter" data-i="${i}"><option value="">Pick their chapter</option>${chOpts(x.member_chapter)}</select>
+          <label class="f" for="v${i}_subbing_for">Subbing for</label>
+          <select class="t" id="v${i}_subbing_for" data-act="vissub" data-i="${i}"><option value="">Not subbing (just visiting)</option>${subOpts(x.subbing_for)}</select>
+          ${x.subbing_for ? `<p class="small muted" style="margin:0.4rem 0 0">${esc(x.subbing_for)} is marked Sub with ${esc(x.name || "this visitor")} as the sub.</p>` : ""}`
+        : x.tnt_member === false ? VFIELDS.map(([k, l, t, ac]) => `<label class="f" for="v${i}_${k}">${l}</label>
+          <input class="t" id="v${i}_${k}" type="${t}" autocomplete="${ac}" data-act="visfield" data-i="${i}" data-k="${k}" value="${esc(x[k] || "")}">`).join("") : ""}
       </div>`).join("") + `<button class="btn ghost full" data-act="visadd" style="margin-top:0.7rem">+ Add another visitor</button>` : ""}
   </div>`;
+}
+function linkSub(x) {
+  const m = S.members.find(mm => mm.name === x.subbing_for); if (!m) return;
+  const e = entry(m.id); if (!e.status || e.status === "sub") { e.status = "sub"; e.sub_name = x.name || ""; }
 }
 
 function memberRow(m) {
@@ -562,8 +585,8 @@ function monthView(sum, isChapter, slugForOwner) {
     </div>
     <div class="card">
       <h2>Visitors this month</h2>
-      ${(sum.visitorList || []).length ? sum.visitorList.map(v => `<div class="vrow"><b>${esc(v.name)}</b>${v.business ? " · " + esc(v.business) : ""}
-          <div class="small muted">${esc(niceDate(v.date))}${v.category ? " · " + esc(v.category) : ""}</div>
+      ${(sum.visitorList || []).length ? sum.visitorList.map(v => `<div class="vrow"><b>${esc(v.name)}</b>${v.tnt_member ? " · TNT member" + (v.member_chapter ? ", " + esc(v.member_chapter) : "") : v.business ? " · " + esc(v.business) : ""}
+          <div class="small muted">${esc(niceDate(v.date))}${v.tnt_member ? (v.subbing_for ? " · subbed for " + esc(v.subbing_for) : " · visiting") : v.category ? " · " + esc(v.category) : ""}</div>
           ${v.phone ? `<div class="small"><a href="tel:${esc(v.phone.replace(/[^0-9+]/g, ""))}">${esc(v.phone)}</a></div>` : ""}
           ${v.email ? `<div class="small"><a href="mailto:${esc(v.email)}">${esc(v.email)}</a></div>` : ""}</div>`).join("")
         + `<button class="btn ghost full" data-act="exportvisitors" style="margin-top:0.7rem">Export visitors</button>`
@@ -614,8 +637,8 @@ function downloadCSV(filename, rows) {
 const CSV_HEAD = ["Chapter", "Meets", "Name", "Company", "Status"];
 const csvRows = (chapter, members) => members.map(m => [chapter.name, DAYS[chapter.meeting_weekday] + "s", m.name, m.company || "", m.active ? "Active" : "Inactive"]);
 const fileDate = () => iso(new Date());
-const VCSV_HEAD = ["Chapter", "Meeting date", "Name", "Business", "Category", "Phone", "Email"];
-const vcsv = v => [v.chapter || "", v.date, v.name, v.business || "", v.category || "", v.phone || "", v.email || ""];
+const VCSV_HEAD = ["Chapter", "Meeting date", "Name", "TNT member", "Their chapter", "Subbing for", "Business", "Category", "Phone", "Email"];
+const vcsv = v => [v.chapter || "", v.date, v.name, v.tnt_member ? "Yes" : "No", v.member_chapter || "", v.subbing_for || "", v.business || "", v.category || "", v.phone || "", v.email || ""];
 
 function rosterView() {
   return `<div class="card">
@@ -749,7 +772,7 @@ async function loadMeeting() {
     S.entries = {}; r.entries.forEach(e => { S.entries[e.member_id] = { ...blankEntry(e.member_id), ...e, sub_name: e.sub_name || "" }; });
     S.winner = r.winner || null; S.dirty = false; S.open = new Set();
     const vr = await rpc("get_visitors", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date });
-    S.visitors = vr.visitors.map(x => ({ ...x })); S.hadVisitors = S.visitors.length > 0;
+    S.visitors = vr.visitors.map(x => ({ ...x })); S.hadVisitors = S.visitors.length > 0; S.otherChapters = vr.chapters || [];
   } catch (e) { toast(e.message); }
   S.loading = false; render();
 }
@@ -790,8 +813,10 @@ async function save() {
     const names = withActsNoStatus.map(e => S.members.find(m => m.id === e.member_id).name).join(", ");
     toast("Mark attendance for " + names + " first"); return;
   }
-  if (S.hadVisitors && (S.visitors || []).some(x => !(x.name || "").trim() && VFIELDS.some(([k]) => (x[k] || "").trim()))) {
+  if (S.hadVisitors && (S.visitors || []).some(x => !(x.name || "").trim() && (x.tnt_member != null || VFIELDS.some(([k]) => (x[k] || "").trim())))) {
     toast("Enter a name for each visitor (or tap Remove)"); return; }
+  if (S.hadVisitors && (S.visitors || []).some(x => (x.name || "").trim() && x.tnt_member == null)) {
+    toast("Answer \"Are they a TNT member?\" for each visitor"); return; }
   S.saving = true; render();
   try {
     await rpc("save_meeting", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date, p_winner: S.winner, p_entries: entries });
@@ -847,6 +872,7 @@ app.addEventListener("click", async ev => {
     const f = document.getElementById("v0_name"); if (f && !f.value) f.focus(); return; }
   if (act === "visno") { if ((S.visitors || []).some(x => (x.name || "").trim()) && !confirm("Remove the visitors you entered?")) return;
     S.hadVisitors = false; S.visitors = []; S.dirty = true; render(); return; }
+  if (act === "vismember") { const x = S.visitors[Number(b.dataset.i)]; x.tnt_member = b.dataset.v === "1"; S.dirty = true; render(); return; }
   if (act === "visadd") { S.visitors.push({}); S.dirty = true; render(); const f = document.getElementById("v" + (S.visitors.length - 1) + "_name"); if (f) f.focus(); return; }
   if (act === "visdel") { S.visitors.splice(Number(b.dataset.i), 1); if (!S.visitors.length) S.hadVisitors = false; S.dirty = true; render(); return; }
   if (act === "exportvisitors") { const sum = S.ownerSummary ? S.ownerSummary.data : S.summary; const name = S.ownerSummary ? S.owner.chapters.find(c => c.slug === S.ownerSummary.slug).name : S.chapter.name;
@@ -901,6 +927,11 @@ app.addEventListener("click", async ev => {
 
 app.addEventListener("change", async ev => {
   const t = ev.target;
+  if (t.dataset.act === "vischapter") { S.visitors[Number(t.dataset.i)].member_chapter = t.value; S.dirty = true; return; }
+  if (t.dataset.act === "vissub") { const x = S.visitors[Number(t.dataset.i)];
+    const old = S.members.find(m => m.name === x.subbing_for);
+    if (old) { const e = entry(old.id); if (e.status === "sub" && e.sub_name === (x.name || "")) { e.status = null; e.sub_name = ""; } }
+    x.subbing_for = t.value || null; linkSub(x); S.dirty = true; render(); return; }
   if (t.dataset.act === "chapterpick") { S.chapterPick = t.value || null; render(); return; }
   if (t.dataset.act === "winner") { S.winner = t.value || null; S.dirty = true; render(); }
   if (t.dataset.act === "pickdate" && t.value) {
@@ -912,7 +943,10 @@ app.addEventListener("change", async ev => {
 
 app.addEventListener("input", ev => {
   const t = ev.target;
-  if (t.dataset.act === "visfield") { S.visitors[Number(t.dataset.i)][t.dataset.k] = t.value; S.dirty = true;
+  if (t.dataset.act === "visfield") { const x = S.visitors[Number(t.dataset.i)];
+    if (t.dataset.k === "name" && x.tnt_member && x.subbing_for) { const m = S.members.find(mm => mm.name === x.subbing_for);
+      if (m) { const e = entry(m.id); if (e.status === "sub" && (!e.sub_name || e.sub_name === (x.name || ""))) e.sub_name = t.value; } }
+    x[t.dataset.k] = t.value; S.dirty = true;
     const bar = document.querySelector(".savebar"); if (bar) bar.outerHTML = saveBar(); }
   if (t.dataset.act === "subname") { entry(t.dataset.id).sub_name = t.value; S.dirty = true;
     const bar = document.querySelector(".savebar"); if (bar) bar.outerHTML = saveBar(); }
