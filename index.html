@@ -549,8 +549,15 @@ function subPick(x, i) {
 }
 function linkSub(x) {
   const m = S.members.find(mm => mm.name === x.subbing_for); if (!m) return;
-  const e = entry(m.id); if (!e.status || e.status === "sub") { e.status = "sub"; e.sub_name = x.name || ""; }
+  const e = entry(m.id); if (!e.status || e.status === "sub") { e.status = "sub"; e.sub_name = x.name || ""; touch(m.id); }
 }
+/* Undo a Sub mark that came from this visitor's "Subbing for" link */
+function unlinkSub(x) {
+  const m = S.members.find(mm => mm.name === x.subbing_for); if (!m) return;
+  const e = entry(m.id); if (e.status === "sub" && (e.sub_name || "") === (x.name || "")) { e.status = null; e.sub_name = ""; touch(m.id); }
+}
+/* Members whose status the VP set or cleared on this screen; Save won't bring back a database Sub for them */
+function touch(id) { (S.touched = S.touched || new Set()).add(id); }
 
 function memberRow(m) {
   const e = S.entries[m.id] || blankEntry(m.id);
@@ -870,7 +877,7 @@ async function loadMeeting() {
   try {
     const r = await rpc("get_meeting", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date });
     S.entries = {}; r.entries.forEach(e => { S.entries[e.member_id] = { ...blankEntry(e.member_id), ...e, sub_name: e.sub_name || "" }; });
-    S.winner = r.winner || null; S.dirty = false; S.open = new Set();
+    S.winner = r.winner || null; S.dirty = false; S.open = new Set(); S.touched = new Set();
     const vr = await rpc("get_visitors", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date });
     S.visitors = vr.visitors.map(x => ({ ...x })); S.hadVisitors = S.visitors.length > 0; S.otherChapters = vr.chapters || []; S.visDirty = false;
   } catch (e) { toast(e.message); }
@@ -1038,7 +1045,7 @@ async function save() {
   try {
     // Keep Sub marks the Visitor Host saved since this screen was opened
     const cur = await rpc("get_meeting", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date });
-    for (const e of cur.entries || []) if (e.status === "sub" && !(S.entries[e.member_id] || {}).status && !entries.some(x => x.member_id === e.member_id))
+    for (const e of cur.entries || []) if (e.status === "sub" && !(S.touched && S.touched.has(e.member_id)) && !(S.entries[e.member_id] || {}).status && !entries.some(x => x.member_id === e.member_id))
       entries.push({ ...blankEntry(e.member_id), ...e });
     await rpc("save_meeting", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date, p_winner: S.winner, p_entries: entries });
     if (S.visDirty) await rpc("save_visitors", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_date: S.date, p_visitors: visList });
@@ -1078,24 +1085,24 @@ app.addEventListener("click", async ev => {
   if (/^vis/.test(act || "")) S.visDirty = true;
   if (act === "logout") return logout();
   if (act === "toggle") { S.open.has(id) ? S.open.delete(id) : S.open.add(id); render(); return; }
-  if (act === "status") { const e = entry(id); e.status = e.status === b.dataset.s ? null : b.dataset.s;
+  if (act === "status") { const e = entry(id); e.status = e.status === b.dataset.s ? null : b.dataset.s; touch(id);
     if (e.status === "sub") S.open.add(id); S.dirty = true; render(); return; }
   if (act === "inc" || act === "dec") { const e = entry(id); e[b.dataset.k] = Math.max(0, (e[b.dataset.k] || 0) + (act === "inc" ? 1 : -1));
-    if (act === "inc" && !e.status) e.status = "present"; S.dirty = true; render(); return; }
+    if (act === "inc" && !e.status) { e.status = "present"; touch(id); } S.dirty = true; render(); return; }
   if (act === "socialall") { const pres = S.members.filter(m => m.active && (S.entries[m.id] || {}).status === "present");
     const on = pres.every(m => (S.entries[m.id].social || 0) > 0);
     pres.forEach(m => { const e = entry(m.id); e.social = on ? 0 : Math.max(1, e.social || 0); });
     S.dirty = true; render(); return; }
-  if (act === "allpresent") { S.members.filter(m => m.active).forEach(m => { const e = entry(m.id); if (!e.status) e.status = "present"; });
+  if (act === "allpresent") { S.members.filter(m => m.active).forEach(m => { const e = entry(m.id); if (!e.status) { e.status = "present"; touch(m.id); } });
     S.dirty = true; render(); return; }
   if (act === "save") return save();
   if (act === "visyes") { S.hadVisitors = true; if (!(S.visitors || []).length) S.visitors = [{}]; S.dirty = true; render();
     const f = document.getElementById("v0_name"); if (f && !f.value) f.focus(); return; }
   if (act === "visno") { if ((S.visitors || []).some(x => (x.name || "").trim()) && !confirm("Remove the visitors you entered?")) return;
-    S.hadVisitors = false; S.visitors = []; S.dirty = true; render(); return; }
+    (S.visitors || []).forEach(unlinkSub); S.hadVisitors = false; S.visitors = []; S.dirty = true; render(); return; }
   if (act === "vismember") { const x = S.visitors[Number(b.dataset.i)]; x.tnt_member = b.dataset.v === "1"; S.dirty = true; render(); return; }
   if (act === "visadd") { S.visitors.push({}); S.dirty = true; render(); const f = document.getElementById("v" + (S.visitors.length - 1) + "_name"); if (f) f.focus(); return; }
-  if (act === "visdel") { S.visitors.splice(Number(b.dataset.i), 1); if (!S.visitors.length) S.hadVisitors = false; S.dirty = true; render(); return; }
+  if (act === "visdel") { unlinkSub(S.visitors[Number(b.dataset.i)]); S.visitors.splice(Number(b.dataset.i), 1); if (!S.visitors.length) S.hadVisitors = false; S.dirty = true; render(); return; }
   if (act === "exportvisitors") { const sum = S.ownerSummary ? S.ownerSummary.data : S.summary; const name = S.ownerSummary ? S.owner.chapters.find(c => c.slug === S.ownerSummary.slug).name : S.chapter.name;
     downloadCSV("tnt-call-list-" + name.replace(/\W+/g, "-").toLowerCase() + "-" + S.month.slice(0, 7) + ".csv",
       [VCSV_HEAD.slice(1), ...(sum.visitorList || []).filter(v => !v.tnt_member).map(v => vcsv(v).slice(1))]); toast("Export downloaded"); return; }
@@ -1172,9 +1179,7 @@ app.addEventListener("change", async ev => {
   if (/^vis/.test(t.dataset.act || "")) S.visDirty = true;
   if (t.dataset.act === "vischapter") { S.visitors[Number(t.dataset.i)].member_chapter = t.value; S.dirty = true; return; }
   if (t.dataset.act === "vissub") { const x = S.visitors[Number(t.dataset.i)];
-    const old = S.members.find(m => m.name === x.subbing_for);
-    if (old) { const e = entry(old.id); if (e.status === "sub" && e.sub_name === (x.name || "")) { e.status = null; e.sub_name = ""; } }
-    x.subbing_for = t.value || null; linkSub(x); S.dirty = true; render(); return; }
+    unlinkSub(x); x.subbing_for = t.value || null; linkSub(x); S.dirty = true; render(); return; }
   if (t.dataset.act === "chapterpick") { S.chapterPick = t.value || null; S.delChapter = null; render(); return; }
   if (t.dataset.act === "winner") { S.winner = t.value || null; S.dirty = true; render(); }
   if (t.dataset.act === "pickdate" && t.value) {
