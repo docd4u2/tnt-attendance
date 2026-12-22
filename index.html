@@ -78,6 +78,7 @@
   .seg button.on.sub { background: var(--sub); border-color: var(--sub); color: #fff; }
   .seg button.on.excused { background: var(--excused); border-color: var(--excused); color: #fff; }
   .seg button.on.absent { background: var(--absent); border-color: var(--absent); color: #fff; }
+  .subline { padding: 0.5rem 0 0.2rem; }
   .detail { margin-top: 0.6rem; padding: min(0.75rem, 3vw); background: var(--bg); border-radius: 0.75rem; }
   /* Counters: two across when they fit, one across when the font is large. */
   .counters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 0.5rem; }
@@ -573,9 +574,10 @@ function memberRow(m) {
         ${STATUSES.map(s => `<button class="${s.key} ${e.status === s.key ? "on" : ""}" data-act="status" data-id="${m.id}" data-s="${s.key}" title="${s.label}" aria-label="${s.label}" aria-pressed="${e.status === s.key}">${s.label}</button>`).join("")}
       </div>
     </div>
+    ${e.status === "sub" ? `<div class="subline">
+      <label class="f" style="margin-top:0" for="sub_${m.id}">Who subbed?</label>
+      <input class="t" id="sub_${m.id}" data-act="subname" data-id="${m.id}" value="${esc(e.sub_name || "")}" placeholder="Sub's name"></div>` : ""}
     ${open ? `<div class="detail">
-      ${e.status === "sub" ? `<label class="f" style="margin-top:0">Who subbed?</label>
-        <input class="t" data-act="subname" data-id="${m.id}" value="${esc(e.sub_name || "")}" placeholder="Sub's name" style="margin-bottom:10px">` : ""}
       <div class="counters">
         ${ACTS.map(a => `<div class="ctr ${e[a.key] ? "has" : ""}"><div class="lbl">${a.label}</div>
           <div class="ctl"><button data-act="dec" data-id="${m.id}" data-k="${a.key}" aria-label="Less">−</button>
@@ -1086,7 +1088,9 @@ app.addEventListener("click", async ev => {
   if (act === "logout") return logout();
   if (act === "toggle") { S.open.has(id) ? S.open.delete(id) : S.open.add(id); render(); return; }
   if (act === "status") { const e = entry(id); e.status = e.status === b.dataset.s ? null : b.dataset.s; touch(id);
-    if (e.status === "sub") S.open.add(id); S.dirty = true; render(); return; }
+    S.dirty = true; render();
+    if (e.status === "sub") { const f = document.getElementById("sub_" + id); if (f && !f.value) f.focus(); }
+    return; }
   if (act === "inc" || act === "dec") { const e = entry(id); e[b.dataset.k] = Math.max(0, (e[b.dataset.k] || 0) + (act === "inc" ? 1 : -1));
     if (act === "inc" && !e.status) { e.status = "present"; touch(id); } S.dirty = true; render(); return; }
   if (act === "socialall") { const pres = S.members.filter(m => m.active && (S.entries[m.id] || {}).status === "present");
