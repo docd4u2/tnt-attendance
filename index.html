@@ -154,11 +154,15 @@
 /* ---------- Backend ---------- */
 const CFG = window.TNT_CONFIG || {};
 const DEMO = !(CFG.supabaseUrl && CFG.publishableKey);
+const EMAIL_SIGNIN = DEMO || !!CFG.emailSignIn;   /* turned on in config.js once Supabase can send email */
 
 async function rpc(fn, args) {
-  if (DEMO) { const r = await Demo.call(fn, args); if (r && r.error) throw new Error(r.error); return r; }
+  const emailIn = S.auth && S.auth.mode === "owner" && S.auth.token;
+  if (DEMO) { if (emailIn && args && args.p_admin_pin === "") args = { ...args, p_admin_pin: Demo.ownerPin() };
+    const r = await Demo.call(fn, args); if (r && r.error) throw new Error(r.error); return r; }
   const headers = { "Content-Type": "application/json", apikey: CFG.publishableKey };
   if (!CFG.publishableKey.startsWith("sb_")) headers.Authorization = "Bearer " + CFG.publishableKey;
+  if (emailIn) { await freshToken(); headers.Authorization = "Bearer " + S.auth.token; }
   let res;
   try {
     res = await fetch(CFG.supabaseUrl.replace(/\/$/, "") + "/rest/v1/rpc/" + fn, {
@@ -169,6 +173,43 @@ async function rpc(fn, args) {
   if (!res.ok) throw new Error((body && (body.message || body.hint)) || "Server error (" + res.status + ")");
   if (body && body.error) throw new Error(body.error);
   return body;
+}
+
+/* ---------- Corporate email sign-in (Supabase Auth, one-time code) ---------- */
+async function authCall(path, body, bearer) {
+  const headers = { "Content-Type": "application/json", apikey: CFG.publishableKey };
+  if (bearer) headers.Authorization = "Bearer " + bearer;
+  let res; try { res = await fetch(CFG.supabaseUrl.replace(/\/$/, "") + "/auth/v1/" + path, { method: "POST", headers, body: JSON.stringify(body) }); }
+  catch (e) { throw new Error("Can't reach the server. Check your connection and try again."); }
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.msg || j.error_description || j.message || "Sign-in error (" + res.status + ")");
+  return j;
+}
+function keepSession(j, email) {
+  S.auth = { mode: "owner", pin: "", email: email || (j.user && j.user.email) || (S.auth && S.auth.email) || "",
+    token: j.access_token, refresh: j.refresh_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 };
+  store("tnt_auth", S.auth);
+}
+async function freshToken() {
+  if (!S.auth || !S.auth.refresh || Date.now() < S.auth.exp - 60000) return;
+  try { keepSession(await authCall("token?grant_type=refresh_token", { refresh_token: S.auth.refresh })); }
+  catch (e) { S.auth = null; store("tnt_auth", null); throw new Error("Your Corporate sign-in expired. Please sign in again."); }
+}
+async function sendCode(email) {
+  email = email.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("Enter a full email address.");
+  if (DEMO) { if (!["gayleabbott.tnt@gmail.com", "davin@personalsystems.com", "demo@tnt.test"].includes(email)) throw new Error("This email isn't set up for TNT Corporate.");
+    toast("Demo mode: your code is 123456"); return email; }
+  if (!(await rpc("corporate_email_ok", { p_email: email }))) throw new Error("This email isn't set up for TNT Corporate.");
+  await authCall("otp", { email, create_user: true });
+  return email;
+}
+async function verifyCode(email, code) {
+  code = code.replace(/\s/g, "");
+  if (DEMO) { if (code !== "123456") throw new Error("That code isn't right. Check the email and try again.");
+    S.auth = { mode: "owner", pin: "", email, token: "demo", refresh: "", exp: Date.now() + 864e5 }; store("tnt_auth", S.auth); return; }
+  try { keepSession(await authCall("verify", { type: "email", email, token: code }), email); }
+  catch (e) { throw new Error("That code isn't right or has expired. Check the email, or send a new code."); }
 }
 
 /* Demo mode: same functions, kept in this browser only. */
@@ -366,7 +407,7 @@ const Demo = (() => {
         db.chapters.push({ slug, name: p_name.trim(), meeting_weekday: p_weekday, pin: p_new_pin, members: [] }); }
       persist(); return { ok: true, created: !ex, slug }; }
   };
-  return { call: async (fn, args) => { await new Promise(r => setTimeout(r, 120)); return JSON.parse(JSON.stringify(fns[fn](args))); } };
+  return { ownerPin: () => db.owner, call: async (fn, args) => { await new Promise(r => setTimeout(r, 120)); return JSON.parse(JSON.stringify(fns[fn](args))); } };
 })();
 
 /* ---------- Helpers ---------- */
@@ -461,13 +502,38 @@ function render() {
     <div class="card">
       <h2>Corporate login</h2>
       <p class="muted small">All chapters, members, and absence and sub flags.</p>
-      <form data-form="owner-login">
-        <label class="f" for="opin">Corporate PIN</label>
-        <input class="t" id="opin" name="pin" type="password" inputmode="numeric" autocomplete="current-password">
-        <div class="err" id="err"></div>
-        <button class="btn full" type="submit">Sign in</button>
-      </form>
+      ${!EMAIL_SIGNIN ? `<form data-form="owner-login">
+          <label class="f" for="opin">Corporate PIN</label>
+          <input class="t" id="opin" name="pin" type="password" inputmode="numeric" autocomplete="current-password">
+          <div class="err" id="err"></div>
+          <button class="btn full" type="submit">Sign in</button>
+        </form>`
+      : S.otpEmail ? `<form data-form="otp-verify">
+          <p class="small" style="margin:0 0 0.4rem">We emailed a 6-digit code to <b>${esc(S.otpEmail)}</b>. It can take a minute; check spam if you don't see it.</p>
+          <label class="f" for="otpcode">Sign-in code</label>
+          <input class="t" id="otpcode" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required>
+          <div class="err" id="err"></div>
+          <button class="btn full" type="submit">Sign in</button>
+          <p style="text-align:center;margin:0.6rem 0 0"><button class="linkbtn" type="button" data-act="otpresend">Send a new code</button> ·
+            <button class="linkbtn" type="button" data-act="otpother">Use a different email</button></p>
+        </form>`
+      : `<form data-form="otp-send">
+          <label class="f" for="oemail">Your email</label>
+          <input class="t" id="oemail" name="email" type="email" autocomplete="email" autocapitalize="none" placeholder="name@example.com" required>
+          <div class="err" id="err"></div>
+          <button class="btn full" type="submit">Email me a sign-in code</button>
+        </form>`}
     </div>
+    ${!EMAIL_SIGNIN ? "" : `<div class="card">
+      ${S.showPin ? `<form data-form="owner-login">
+        <label class="f" for="opin" style="margin-top:0">Corporate PIN</label>
+        <input class="t" id="opin" name="pin" type="password" inputmode="numeric" autocomplete="current-password">
+        <div class="err"></div>
+        <button class="btn full" type="submit">Sign in with PIN</button>
+      </form>
+      <p class="small muted" style="margin:0.6rem 0 0">Forgot the Corporate PIN? Sign in with your email above, then set a new PIN under Change the Corporate PIN.</p>`
+      : `<p style="text-align:center;margin:0"><button class="linkbtn" data-act="showpin">Sign in with the Corporate PIN instead</button></p>`}
+    </div>`}
     <p style="text-align:center"><button class="linkbtn" data-go="login">Chapter login</button></p>`);
   else if (v === "meeting" && S.role === "host") app.innerHTML = shell(S.chapter.name, hostView(), { out: true }) + saveBar();
   else if (v === "meeting") app.innerHTML = shell(S.chapter.name, meetingView(), { tabs: chapterTabs, out: true }) + saveBar();
@@ -888,8 +954,9 @@ function ownerView() {
     <div class="card">
       <h2>Change the Corporate PIN</h2>
       <form data-form="changeadminpin">
-        <label class="f" for="ap_old">Current Corporate PIN</label>
-        <input class="t" id="ap_old" name="old" type="password" inputmode="numeric" autocomplete="current-password" required>
+        ${S.auth && S.auth.email ? `<p class="small muted" style="margin:0">You're signed in as ${esc(S.auth.email)}, so you can set a new PIN without the old one.</p>`
+          : `<label class="f" for="ap_old">Current Corporate PIN</label>
+        <input class="t" id="ap_old" name="old" type="password" inputmode="numeric" autocomplete="current-password" required>`}
         <label class="f" for="ap_new">New PIN (4 to 12 digits)</label>
         <input class="t" id="ap_new" name="new" type="password" inputmode="numeric" autocomplete="new-password" required>
         <label class="f" for="ap_new2">New PIN again</label>
@@ -1198,6 +1265,9 @@ app.addEventListener("click", async ev => {
     try { await rpc("admin_update_member", { p_admin_pin: S.auth.pin, p_member: id, p_name: null, p_company: null, p_active: !m.active });
       toast(m.active ? m.name + " made inactive" : m.name + " reactivated"); } catch (e) { toast(e.message); }
     return loadOwnerMembers(S.ownerMembers.slug); }
+  if (act === "showpin") { S.showPin = true; render(); const f = document.getElementById("opin"); if (f) f.focus(); return; }
+  if (act === "otpother") { S.otpEmail = null; render(); return; }
+  if (act === "otpresend") { b.disabled = true; try { await sendCode(S.otpEmail); toast("New code sent"); } catch (e) { toast(e.message); } b.disabled = false; return; }
   if (act === "forgot") { S.forgot = !S.forgot; const sl = document.getElementById("slug"); const v = sl ? sl.value : ""; render();
     const sl2 = document.getElementById("slug"); if (sl2) sl2.value = v; return; }
   if (act === "forgottext" || act === "forgotemail") {
@@ -1262,6 +1332,14 @@ app.addEventListener("submit", async ev => {
   btn.disabled = true; if (err) err.textContent = "";
   try {
     if (f.dataset.form === "login") await signIn(fd.get("slug"), fd.get("pin"));
+    else if (f.dataset.form === "otp-send") {
+      S.otpEmail = await sendCode(fd.get("email") || ""); render(); const c = document.getElementById("otpcode"); if (c) c.focus(); return;
+    } else if (f.dataset.form === "otp-verify") {
+      await verifyCode(S.otpEmail, fd.get("code") || "");
+      S.otpEmail = null; S.view = "owner"; S.month = iso(new Date()).slice(0, 8) + "01";
+      try { await loadOwner(); } catch (e) { S.auth = null; store("tnt_auth", null); S.view = "owner-login"; render(); throw e; }
+      return;
+    }
     else if (f.dataset.form === "owner-login") {
       S.auth = { mode: "owner", pin: fd.get("pin") }; S.view = "owner"; S.month = iso(new Date()).slice(0, 8) + "01";
       try { await loadOwner(); store("tnt_auth", S.auth); } catch (e) { S.auth = null; S.view = "owner-login"; render(); throw e; }
@@ -1292,8 +1370,8 @@ app.addEventListener("submit", async ev => {
       const nw = (fd.get("new") || "").trim();
       if (nw !== (fd.get("new2") || "").trim()) throw new Error("The two new PINs don't match.");
       if (f.dataset.form === "changepin") await rpc("change_vp_pin", { p_slug: S.auth.slug, p_pin: fd.get("old"), p_new_pin: nw });
-      else await rpc("admin_change_pin", { p_admin_pin: fd.get("old"), p_new_pin: nw });
-      S.auth.pin = nw; store("tnt_auth", S.auth); f.reset(); toast("PIN changed. Use the new one next time you sign in."); render(); return;
+      else await rpc("admin_change_pin", { p_admin_pin: S.auth.email ? "" : fd.get("old"), p_new_pin: nw });
+      if (!S.auth.email) { S.auth.pin = nw; store("tnt_auth", S.auth); } f.reset(); toast("PIN changed. Use the new one next time you sign in."); render(); return;
     } else if (f.dataset.form === "hostpin") {
       await rpc("set_host_pin", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_new_pin: fd.get("pin") });
       S.chapter.has_host_pin = true; toast("Visitor Host PIN saved"); render(); return;
@@ -1318,7 +1396,12 @@ app.addEventListener("submit", async ev => {
 (async () => {
   if (S.auth && S.auth.mode === "chapter" && S.auth.pin) {
     try { await signIn(S.auth.slug, S.auth.pin); return; } catch (e) { S.auth = { slug: S.auth.slug }; }
-  } else if (S.auth && S.auth.mode === "owner" && S.auth.pin) {
+  } else if (location.hash.includes("access_token=")) {
+    const h = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, "", location.pathname);
+    keepSession({ access_token: h.get("access_token"), refresh_token: h.get("refresh_token"), expires_in: h.get("expires_in") }, "");
+    S.view = "owner"; S.month = iso(new Date()).slice(0, 8) + "01";
+    try { await loadOwner(); return; } catch (e) { S.auth = null; store("tnt_auth", null); S.view = "owner-login"; render(); toast(e.message); return; }
+  } else if (S.auth && S.auth.mode === "owner" && (S.auth.pin || S.auth.token)) {
     S.view = "owner"; S.month = iso(new Date()).slice(0, 8) + "01";
     try { await loadOwner(); return; } catch (e) { S.auth = null; }
   }
