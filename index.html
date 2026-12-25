@@ -137,6 +137,7 @@
   .warn { color: var(--absent); font-weight: 600; }
   .btn.ghost.warn { color: var(--absent); border-color: var(--absent); }
   .btn.danger { background: var(--absent); border-color: var(--absent); color: #fff; }
+  .help-box { margin-top: 0.7rem; padding: 0.8rem; border: 1px solid var(--line); border-radius: 0.8rem; background: var(--bg); }
   .danger-box { margin-top: 0.9rem; padding: 0.8rem; border: 2px solid var(--absent); border-radius: 0.8rem; background: var(--absent-bg); }
   .danger-box p { margin: 0 0 0.4rem; }
   .move-box { flex-basis: 100%; margin-top: 0.4rem; padding: 0.7rem; border: 1px solid var(--line); border-radius: 0.7rem; }
@@ -316,6 +317,12 @@ const Demo = (() => {
       const m = from.members.find(x => x.id === p_member);
       if (to.members.some(x => x.active && x.name.toLowerCase() === m.name.toLowerCase())) return { error: m.name + " is already an active member of " + to.name + "." };
       const id = uid(); to.members.push({ id, name: m.name, company: m.company, active: true, moved_from: m.id }); m.active = false; persist(); return { ok: true, id, to: to.name }; },
+    change_vp_pin({ p_slug, p_pin, p_new_pin }) { const c = ch(p_slug, p_pin); if (!c) return { error: "Your current PIN is wrong." };
+      const nw = (p_new_pin || "").trim(); if (!/^[0-9]{4,12}$/.test(nw)) return { error: "The new PIN needs 4 to 12 digits." };
+      if (nw === p_pin) return { error: "The new PIN is the same as the old one." }; if (c.host_pin === nw) return { error: "Use a PIN that is different from the Visitor Host PIN." };
+      c.pin = nw; persist(); return { ok: true }; },
+    admin_change_pin({ p_admin_pin, p_new_pin }) { if (p_admin_pin !== db.owner) return { error: "Your current Corporate PIN is wrong." };
+      const nw = (p_new_pin || "").trim(); if (!/^[0-9]{4,12}$/.test(nw)) return { error: "The new PIN needs 4 to 12 digits." }; db.owner = nw; persist(); return { ok: true }; },
     admin_clear_draw({ p_admin_pin, p_slug, p_month }) { if (p_admin_pin !== db.owner) return badOwner;
       if (db.winners) delete db.winners[p_slug + p_month.slice(0, 7)]; persist(); return { ok: true }; },
     add_member({ p_slug, p_pin, p_name, p_company }) { const c = ch(p_slug, p_pin); if (!c) return bad;
@@ -414,6 +421,8 @@ window.addEventListener("beforeunload", e => { if (S.dirty) { e.preventDefault()
 
 /* ---------- Rendering ---------- */
 const TNT_LOGO = "/tnt-logo.svg";
+/* Who resets a forgotten chapter PIN */
+const PIN_HELP = { name: "Gayle Abbott", title: "TNT Corporate", phone: "865-283-2415", email: "gayleabbott.tnt@gmail.com" };
 function shell(title, inner, opts = {}) {
   const tabs = opts.tabs ? `<nav class="tabs">${opts.tabs.map(([v, l]) =>
     `<button data-go="${v}" class="${S.view === v ? "on" : ""}">${l}</button>`).join("")}</nav>` : "";
@@ -437,6 +446,15 @@ function render() {
         <div class="err" id="err"></div>
         <button class="btn full" type="submit">Sign in</button>
       </form>
+      <p style="text-align:center;margin:0.8rem 0 0"><button class="linkbtn" data-act="forgot">Forgot your PIN?</button></p>
+      ${S.forgot ? `<div class="help-box">
+        <p class="small" style="margin:0 0 0.5rem">${PIN_HELP.name} at ${PIN_HELP.title} can reset your chapter's PIN in a minute. Send a quick request:</p>
+        <div style="display:flex;flex-wrap:wrap;gap:0.5rem">
+          <button class="btn ghost" style="flex:1 1 7rem" data-act="forgottext">Text ${esc(PIN_HELP.name.split(" ")[0])}</button>
+          <button class="btn ghost" style="flex:1 1 7rem" data-act="forgotemail">Email ${esc(PIN_HELP.name.split(" ")[0])}</button>
+        </div>
+        <p class="small muted" style="margin:0.5rem 0 0">Visitor Hosts: ask your chapter VP, who can set a new Visitor Host PIN.</p>
+      </div>` : ""}
     </div>
     <p style="text-align:center"><button class="linkbtn" data-go="owner-login">Corporate login</button></p>`);
   else if (v === "owner-login") app.innerHTML = shell("TNT Corporate", `
@@ -742,6 +760,19 @@ function rosterView() {
       <button class="btn ghost full" data-act="exportvp">Export members</button>
     </div>
     <div class="card">
+      <h2>Change your VP PIN</h2>
+      <form data-form="changepin">
+        <label class="f" for="cp_old">Current PIN</label>
+        <input class="t" id="cp_old" name="old" type="password" inputmode="numeric" autocomplete="current-password" required>
+        <label class="f" for="cp_new">New PIN (4 to 12 digits)</label>
+        <input class="t" id="cp_new" name="new" type="password" inputmode="numeric" autocomplete="new-password" required>
+        <label class="f" for="cp_new2">New PIN again</label>
+        <input class="t" id="cp_new2" name="new2" type="password" inputmode="numeric" autocomplete="new-password" required>
+        <div class="err" id="err"></div>
+        <button class="btn full" type="submit">Change PIN</button>
+      </form>
+    </div>
+    <div class="card">
       <h2>Visitor Host login</h2>
       <p class="small muted">Your Visitor Host signs in with the chapter code <b>${esc(S.chapter.slug)}</b> and their own PIN. They only see the Visitors section, so they can enter visitors from the sign-in sheet. ${S.chapter.has_host_pin ? "A Visitor Host PIN is set. Enter a new one to change it." : "No Visitor Host PIN is set yet."}</p>
       <form data-form="hostpin">
@@ -853,7 +884,20 @@ function ownerView() {
       <button class="btn ghost full" data-act="exportall">Export all chapters and members</button>
       <button class="btn ghost full" data-act="exportallvisitors" style="margin-top:0.5rem">Export prospect call list (all chapters)</button>
     </div>
-    ${chapterForm(o)}`;
+    ${chapterForm(o)}
+    <div class="card">
+      <h2>Change the Corporate PIN</h2>
+      <form data-form="changeadminpin">
+        <label class="f" for="ap_old">Current Corporate PIN</label>
+        <input class="t" id="ap_old" name="old" type="password" inputmode="numeric" autocomplete="current-password" required>
+        <label class="f" for="ap_new">New PIN (4 to 12 digits)</label>
+        <input class="t" id="ap_new" name="new" type="password" inputmode="numeric" autocomplete="new-password" required>
+        <label class="f" for="ap_new2">New PIN again</label>
+        <input class="t" id="ap_new2" name="new2" type="password" inputmode="numeric" autocomplete="new-password" required>
+        <div class="err" id="err"></div>
+        <button class="btn full" type="submit">Change Corporate PIN</button>
+      </form>
+    </div>`;
 }
 
 /* ---------- Actions ---------- */
@@ -1154,6 +1198,14 @@ app.addEventListener("click", async ev => {
     try { await rpc("admin_update_member", { p_admin_pin: S.auth.pin, p_member: id, p_name: null, p_company: null, p_active: !m.active });
       toast(m.active ? m.name + " made inactive" : m.name + " reactivated"); } catch (e) { toast(e.message); }
     return loadOwnerMembers(S.ownerMembers.slug); }
+  if (act === "forgot") { S.forgot = !S.forgot; const sl = document.getElementById("slug"); const v = sl ? sl.value : ""; render();
+    const sl2 = document.getElementById("slug"); if (sl2) sl2.value = v; return; }
+  if (act === "forgottext" || act === "forgotemail") {
+    const code = ((document.getElementById("slug") || {}).value || "").trim().toLowerCase();
+    const msg = "Hi " + PIN_HELP.name.split(" ")[0] + ", I forgot the PIN for the TNT attendance app" + (code ? " (chapter code: " + code + ")" : "") + ". Could you reset it for me? Thanks!";
+    location.href = act === "forgottext" ? "sms:" + PIN_HELP.phone.replace(/[^0-9]/g, "") + "?body=" + encodeURIComponent(msg)
+      : "mailto:" + PIN_HELP.email + "?subject=" + encodeURIComponent("TNT app PIN reset" + (code ? ": " + code : "")) + "&body=" + encodeURIComponent(msg);
+    return; }
   if (act === "move") { S.moving = id; render(); return; }
   if (act === "movecancel") { S.moving = null; render(); return; }
   if (act === "movedo") { const sel = document.getElementById("moveto"); const to = sel && sel.value; const m = S.ownerMembers.members.find(x => x.id === id);
@@ -1236,6 +1288,12 @@ app.addEventListener("submit", async ev => {
       await rpc("set_goals", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_month: S.month, p_referrals: n("referrals"),
         p_new_members: n("new_members"), p_outside_meetings: n("outside_meetings"), p_visitors: n("visitors") });
       S.goalsOpen = false; toast("Goals saved"); await loadMonth();
+    } else if (f.dataset.form === "changepin" || f.dataset.form === "changeadminpin") {
+      const nw = (fd.get("new") || "").trim();
+      if (nw !== (fd.get("new2") || "").trim()) throw new Error("The two new PINs don't match.");
+      if (f.dataset.form === "changepin") await rpc("change_vp_pin", { p_slug: S.auth.slug, p_pin: fd.get("old"), p_new_pin: nw });
+      else await rpc("admin_change_pin", { p_admin_pin: fd.get("old"), p_new_pin: nw });
+      S.auth.pin = nw; store("tnt_auth", S.auth); f.reset(); toast("PIN changed. Use the new one next time you sign in."); render(); return;
     } else if (f.dataset.form === "hostpin") {
       await rpc("set_host_pin", { p_slug: S.auth.slug, p_pin: S.auth.pin, p_new_pin: fd.get("pin") });
       S.chapter.has_host_pin = true; toast("Visitor Host PIN saved"); render(); return;
@@ -1250,7 +1308,7 @@ app.addEventListener("submit", async ev => {
       S.chapterPick = r.slug; toast(r.created ? "Chapter added" : "Chapter updated"); await loadOwner(); return;
     }
   } catch (e) {
-    const er = document.getElementById("err"); if (er) er.textContent = e.message; else toast(e.message);
+    const er = (f && f.querySelector(".err")) || document.getElementById("err"); if (er) er.textContent = e.message; else toast(e.message);
   }
   if (btn && btn.isConnected) btn.disabled = false;
   const b2 = document.querySelector("form button[type=submit]"); if (b2) b2.disabled = false;
