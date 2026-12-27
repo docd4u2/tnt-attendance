@@ -509,7 +509,7 @@ function render() {
           <button class="btn full" type="submit">Sign in</button>
         </form>`
       : S.otpEmail ? `<form data-form="otp-verify">
-          <p class="small" style="margin:0 0 0.4rem">We emailed a 6-digit code to <b>${esc(S.otpEmail)}</b>. It can take a minute; check spam if you don't see it.</p>
+          <p class="small" style="margin:0 0 0.4rem">We emailed a sign-in code to <b>${esc(S.otpEmail)}</b>. It can take a minute; check spam if you don't see it.</p>
           <label class="f" for="otpcode">Sign-in code</label>
           <input class="t" id="otpcode" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required>
           <div class="err" id="err"></div>
